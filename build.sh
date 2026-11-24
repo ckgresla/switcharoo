@@ -26,7 +26,7 @@ swiftc -O -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
   -F "$SOULVER" -framework SoulverCore -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   -framework AppKit -framework Carbon -framework ApplicationServices -framework SwiftUI -framework EventKit -framework UserNotifications -framework JavaScriptCore
 mv "$STAGE/Contents/MacOS/switcharoo.new" "$STAGE/Contents/MacOS/switcharoo"
-if security find-identity 2>/dev/null | grep -F -q "\"$IDENTITY\""; then
+if security find-identity -p codesigning 2>/dev/null | grep -F -q "\"$IDENTITY\""; then
   codesign --force --sign "$IDENTITY" "$STAGE/Contents/Frameworks/SoulverCore.framework"
   codesign --force --sign "$IDENTITY" "$STAGE"
 else

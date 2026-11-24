@@ -205,8 +205,8 @@ final class WMExecutor {
                         guard self.bridge?(window, &id) == .success, visibleIDs.contains(id) else { continue }
                     }
                     let r = WMGeometry.clamp(capturedFrame, inside: screen.visible)
-                    let p = WMPlacement(width: .percent(r.width/screen.visible.width*100), height: .percent(r.height/screen.visible.height*100), anchor: .topLeft,
-                                        offsetX: .percent((r.minX-screen.visible.minX)/screen.visible.width*100), offsetY: .percent((r.minY-screen.visible.minY)/screen.visible.height*100), displayID: screen.id, useGaps: false)
+                    let p = WMPlacement(width: .percent(Double(r.width/screen.visible.width)*100), height: .percent(Double(r.height/screen.visible.height)*100), anchor: .topLeft,
+                                        offsetX: .percent(Double((r.minX-screen.visible.minX)/screen.visible.width)*100), offsetY: .percent(Double((r.minY-screen.visible.minY)/screen.visible.height)*100), displayID: screen.id, useGaps: false)
                     captured.append(.init(bundleID: bundle, appName: name, title: Self.value(window, kAXTitleAttribute) as? String ?? "", ordinal: index, placement: p))
                 }
             }

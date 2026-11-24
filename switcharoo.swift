@@ -1086,6 +1086,21 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         SwitcharooAppearance.saved.apply()
+        if CommandLine.arguments.contains("--catalog-diagnostics") {
+            ApplicationCatalog.shared.refresh(force:true)
+            Task { @MainActor in
+                for _ in 0..<200 where ApplicationCatalog.shared.refreshedAt == nil { try? await Task.sleep(nanoseconds:50_000_000) }
+                let catalog = ApplicationCatalog.shared
+                let apps = catalog.applications.map { ["name":$0.name,"path":$0.url.path,"bundleID":$0.bundleID ?? ""] }
+                let report: [String:Any] = ["scanCompleted":catalog.refreshedAt != nil,"applications":apps,
+                    "chatGPTMatches":apps.filter { LauncherSearch.score("chatgpt",in:$0["name"] ?? "") != nil }]
+                if let data = try? JSONSerialization.data(withJSONObject:report,options:[.prettyPrinted,.sortedKeys]) {
+                    try? data.write(to:URL(fileURLWithPath:"/tmp/switcharoo-catalog.json"),options:.atomic)
+                }
+                NSApp.terminate(nil)
+            }
+            return
+        }
         if CommandLine.arguments.contains("--readme-preview") {
             LauncherDiagnostics.renderReadme(); return
         }

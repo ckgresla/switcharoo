@@ -17,17 +17,32 @@ final class ApplicationCatalog: ObservableObject {
     init() {
         updateRunningPaths()
         for name in [NSWorkspace.didLaunchApplicationNotification,NSWorkspace.didTerminateApplicationNotification] {
-            workspaceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:name,object:nil,queue:.main) { [weak self] _ in self?.updateRunningPaths() })
+            workspaceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:name,object:nil,queue:.main) { [weak self] _ in self?.updateRunningPaths(); self?.refresh(force:true) })
         }
     }
     private func updateRunningPaths() {
-        runningPaths = Set(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.bundleURL).map(\.path))
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        runningPaths = Set(running.compactMap(\.bundleURL).map(\.path))
+        // A launch must be searchable immediately, even while a scan is in flight.
+        var merged = applications
+        for app in running {
+            guard let url = app.bundleURL,app.bundleIdentifier != Bundle.main.bundleIdentifier else { continue }
+            let entry = LaunchableApplication(name:LauncherSearch.applicationName([app.localizedName],url:url),url:url,bundleID:app.bundleIdentifier)
+            if let index = merged.firstIndex(where: { $0.id == entry.id || (entry.bundleID != nil && $0.bundleID == entry.bundleID) }) {
+                merged[index] = entry
+            } else { merged.append(entry) }
+        }
+        let sorted = merged.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        if applications != sorted { applications = sorted }
     }
     private var loading = false
+    private var refreshPending = false
     private(set) var refreshedAt: Date?
     private var icons: [String:NSImage] = [:]
-    func refresh() {
-        guard !loading,refreshedAt.map({ Date().timeIntervalSince($0) > 60 }) ?? true else { return }; loading = true
+    func refresh(force: Bool = false) {
+        guard !loading else { refreshPending = refreshPending || force; return }
+        guard force || (refreshedAt.map({ Date().timeIntervalSince($0) > 60 }) ?? true) else { return }
+        loading = true
         if applications.isEmpty {
             applications = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap { app in
                 guard let url = app.bundleURL else { return nil }
@@ -50,7 +65,13 @@ final class ApplicationCatalog: ObservableObject {
                 found.append(.init(name:name,url:url,bundleID:bundle?.bundleIdentifier))
             }
             let sorted = found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            DispatchQueue.main.async { self.applications = sorted; self.loading = false; self.refreshedAt = Date() }
+            DispatchQueue.main.async {
+                self.applications = sorted
+                // Do not let a scan overwrite applications launched since it began.
+                self.updateRunningPaths()
+                self.loading = false; self.refreshedAt = Date()
+                if self.refreshPending { self.refreshPending = false; self.refresh(force:true) }
+            }
         }
     }
     func icon(_ app: LaunchableApplication) -> NSImage {
@@ -67,7 +88,7 @@ enum LauncherRoute: Equatable {
     var tool: SwitcharooTool? { self == .schedule ? .schedule : self == .timers ? .timer : nil }
 }
 struct LauncherResult: Identifiable {
-    enum Action { case openURL(URL), application(LaunchableApplication), route(LauncherRoute), command(String), toggleSystemAppearance, appearance(SwitcharooAppearance) }
+    enum Action { case openURL(URL), application(LaunchableApplication), route(LauncherRoute), command(String), toggleSystemAppearance }
     var id: String
     var title: String
     var detail: String
@@ -139,9 +160,7 @@ final class LauncherModel: ObservableObject {
         return toolResults + appearanceResults + applications + commands + scenes
     }
     private var appearanceResults: [LauncherResult] {
-        [.init(id:"system-appearance",title:"Toggle System Appearance",detail:"System",symbol:"circle.lefthalf.filled",keywords:"dark light mode theme",action:.toggleSystemAppearance)] + SwitcharooAppearance.allCases.map { mode in
-            LauncherResult(id:"appearance:"+mode.rawValue,title:"Switcharoo Appearance: "+mode.title,detail:"Appearance",symbol:mode == .system ? "desktopcomputer" : mode == .dark ? "moon" : "sun.max",keywords:"theme dark light system automatic",action:.appearance(mode))
-        }
+        [.init(id:"system-appearance",title:"Toggle System Appearance",detail:"System",symbol:"circle.lefthalf.filled",keywords:"dark light mode theme",action:.toggleSystemAppearance)]
     }
     private var toolResults: [LauncherResult] { [
         .init(id: "schedule",title: "My Schedule",detail: "Calendar",symbol: "calendar",keywords: "agenda meetings",action: .route(.schedule)),
@@ -181,7 +200,6 @@ final class LauncherModel: ObservableObject {
             LauncherController.shared.dismiss()
             if !NSWorkspace.shared.open(url) { LauncherController.shared.show(); message = "Could not open URL in the default browser." }
         case .route(let route): navigate(route)
-        case .appearance(let mode): mode.save(); focusGeneration += 1
         case .toggleSystemAppearance:
             SystemAppearance.toggle { error in
                 if let error { self.message = error } else if LauncherController.shared.isVisible && NSApp.isActive { LauncherController.shared.dismiss(restoreFocus:true) }
@@ -697,7 +715,6 @@ struct LauncherView: View {
                                 resultIcon(result,size: 20)
                                 Text(result.title).font(SwitcharooTypography.ui(size: 13)).lineLimit(1)
                                 Spacer()
-                                if case .appearance(let mode) = result.action,mode == SwitcharooAppearance.saved { Image(systemName:"checkmark").font(.system(size:10)).foregroundStyle(.secondary) }
                                 if model.usage.pinned.contains(result.id) { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(.secondary) }
                                 Text(result.detail).font(SwitcharooTypography.ui(size: 12)).foregroundStyle(ToolStyle.secondary(scheme)).lineLimit(1).truncationMode(.middle)
                             }.foregroundStyle(.primary).padding(.horizontal,14).frame(height: 38)
@@ -841,7 +858,6 @@ struct LauncherItemAction: Identifiable {
         case .openURL: title = "Open URL"
         case .application: title = "Open Application"
         case .toggleSystemAppearance: title = "Toggle Appearance"
-        case .appearance: title = "Use Appearance"
         case .command: title = "Run Command"
         case .route: title = "Open"
         }
