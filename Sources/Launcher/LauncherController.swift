@@ -351,7 +351,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         case .search: preferred = barSize.height + model.searchHeight(calculator, count: count)
         case .settings: preferred = model.settingsHeight
         case .dictation: preferred = Dictation.shared.compact ? 72 : 400
-        case .timers: preferred = 394
+        case .timers: preferred = CountdownModel.shared.panelHeight
         case .snippets: preferred = 430
         default: preferred = 600
         }
@@ -376,8 +376,8 @@ final class LauncherController: NSObject, NSWindowDelegate {
                 frame.size.width = 700
             }
             if model.route == .dictation && Dictation.shared.compact {
-                frame.origin.x = anchor.midX - 167
-                frame.size.width = 334
+                frame.size.width = Dictation.shared.showsLiveText ? 492 : 334
+                frame.origin.x = anchor.midX - frame.width / 2
             }
             frame = LauncherPlacement.clamp(frame, to: screen.visibleFrame)
         }

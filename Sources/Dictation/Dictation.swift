@@ -30,11 +30,9 @@ private final class ErrorSink: @unchecked Sendable {
 /// only passes catalog IDs and mono PCM. A separate process bounds model memory.
 enum VoiceHelper {
     static func run(
-        _ arguments: [String], audio: Data? = nil,
-        vocabulary: Data? = nil, progress: @escaping (String) -> Void = { _ in }
+        _ arguments: [String], progress: @escaping (String) -> Void = { _ in }
     ) throws -> Data {
         let process = Process()
-        let input = Pipe()
         let output = Pipe()
         let errors = Pipe()
         let errorSink = ErrorSink()
@@ -46,11 +44,9 @@ enum VoiceHelper {
         process.executableURL = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent(
             "switcharoo-voice")
         process.arguments = arguments
-        process.standardInput = input
+        process.standardInput = FileHandle.nullDevice
         process.standardOutput = output
         process.standardError = errors
-        // A failed model load can close stdin during a long audio write.
-        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         try process.run()
         let deadline = DispatchWorkItem { if process.isRunning { process.terminate() } }
         DispatchQueue.global().asyncAfter(
@@ -59,13 +55,6 @@ enum VoiceHelper {
             deadline.cancel()
             if process.isRunning { process.terminate() }
         }
-        if let vocabulary { try input.fileHandleForWriting.write(contentsOf: vocabulary) }
-        if let audio {
-            var count = UInt32(audio.count / 2).littleEndian
-            try input.fileHandleForWriting.write(contentsOf: Data(bytes: &count, count: 4))
-            try input.fileHandleForWriting.write(contentsOf: audio)
-        }
-        try input.fileHandleForWriting.close()
         var data = Data()
         while true {
             let part = output.fileHandleForReading.availableData
@@ -146,8 +135,16 @@ final class Dictation: ObservableObject {
     private var microphone: Microphone?
     private var revision = 0
     var level: Double { microphone?.session.amplitude ?? 0 }
+    @Published private(set) var liveText = ""
+    @Published private(set) var showsLiveText = false
     @Published var compact = false {
-        didSet { if compact != oldValue { LauncherController.shared.resize() } }
+        didSet {
+            if compact != oldValue {
+                showsLiveText = compact && Workspace.shared.config.liveDictation == true
+                liveText = ""
+                LauncherController.shared.resize()
+            }
+        }
     }
     @Published var started = Date()
     private func reveal() { compact = false }
@@ -211,9 +208,14 @@ final class Dictation: ObservableObject {
                 }
                 do {
                     let vocabulary = try VoiceVocabulary.saved.packet()
-                    let session = VoiceSession { audio in
-                        try JSONDecoder().decode(String.self, from: VoiceHelper.run(["--dictate", model.id], audio: audio, vocabulary: vocabulary))
+                    let decoder = SpeechDecoder(model: model.id, vocabulary: vocabulary)
+                    let preview: (String) -> Void = { [weak owner = self] line in
+                        DispatchQueue.main.async {
+                            guard let owner, owner.revision == token, owner.phase == .recording else { return }
+                            owner.liveText = line
+                        }
                     }
+                    let session = VoiceSession(preview: self.showsLiveText ? preview : nil, decode: decoder.decode)
                     let mic = Microphone(session: session)
                     try mic.start()
                     self.microphone = mic

@@ -32,7 +32,14 @@ final class VoiceSession {
     private var words = [String]()
     private var failed = false
     private var quietSamples = 0
-    init(decode: @escaping (Data) throws -> String) { self.decode = decode }
+    private let preview: ((String) -> Void)?
+    private var previewBusy = false
+    private var previewSamples = 0
+    private var speechSincePreview = false
+    init(preview: ((String) -> Void)? = nil, decode: @escaping (Data) throws -> String) {
+        self.preview = preview
+        self.decode = decode
+    }
     var amplitude: Double {
         lock.lock()
         defer { lock.unlock() }
@@ -50,9 +57,32 @@ final class VoiceSession {
         pending.append(UnsafeRawPointer(bytes).assumingMemoryBound(to: UInt8.self), count: count * 2)
         if pending.count >= 32_000 * 50 || (pending.count >= 32_000 * 25 && quietSamples >= 4000) {
             flush()
+        } else if let preview {
+            previewSamples += count
+            speechSincePreview = speechSincePreview || peak >= 550
+            guard !previewBusy, speechSincePreview, previewSamples >= 16_000 else { return }
+            // A slow inference skips intermediate frames instead of queuing audio.
+            // Keep all the original samples for the independent final transcript.
+            previewBusy = true
+            previewSamples = 0
+            speechSincePreview = false
+            let sample = Data(pending.suffix(6 * 32_000))
+            queue.async {
+                self.lock.lock()
+                let skip = self.stopped
+                self.lock.unlock()
+                let interim = skip ? nil : try? self.decode(sample)
+                self.lock.lock()
+                self.previewBusy = false
+                let active = !self.stopped
+                self.lock.unlock()
+                if active, let interim, !interim.isEmpty { preview(interim) }
+            }
         }
     }
     private func flush() {
+        previewSamples = 0
+        speechSincePreview = false
         guard !pending.isEmpty else { return }
         var bytes = pending
         pending = Data()

@@ -28,9 +28,13 @@ struct SwitcharooMain {
                 defer { try? FileManager.default.removeItem(at: folder) }
                 let archive = VoiceArchive(directory: folder)
                 let vocabulary = try VoiceVocabulary().packet()
-                let session = VoiceSession { audio in
-                    try JSONDecoder().decode(String.self, from: VoiceHelper.run(["--dictate"], audio: audio, vocabulary: vocabulary))
+                let decoder = SpeechDecoder(model: "auto", vocabulary: vocabulary)
+                let live = CommandLine.arguments.contains("--live")
+                let shown = DispatchSemaphore(value: 0)
+                let preview: (String) -> Void = { line in
+                    if !line.isEmpty { shown.signal() }
                 }
+                let session = VoiceSession(preview: live ? preview : nil, decode: decoder.decode)
                 var remainder = Data()
                 while let chunk = try FileHandle.standardInput.read(upToCount: 32_000), !chunk.isEmpty {
                     remainder.append(chunk)
@@ -42,6 +46,11 @@ struct SwitcharooMain {
                     remainder.removeFirst(count * 2)
                 }
                 guard remainder.isEmpty else { throw WorkspaceError("Invalid PCM length") }
+                if live {
+                    precondition(shown.wait(timeout: .now() + 12) == .success, "No interim recognition")
+                    let partialHistory = try archive.recent()
+                    precondition(partialHistory.isEmpty)
+                }
                 let done = DispatchSemaphore(value: 0)
                 session.finish(archive: archive) { output in
                     precondition(!output.partial && !output.saveFailed)

@@ -60,7 +60,7 @@ func asset(_ name: String) -> NSImage {
     if let image = cache[name] { return image }
     let path = "/tmp/switcharoo-readme-" + name + ".png"
     guard let image = NSImage(contentsOfFile: path) else { fatalError("Missing " + path) }
-    let w: CGFloat = ["clock", "date"].contains(name) ? 204 : name == "picker" ? 316 : ["reader","org"].contains(name) ? 700 : name == "recording" ? 334 : 600
+    let w: CGFloat = ["clock", "date"].contains(name) ? 204 : name == "picker" ? 316 : ["reader","org"].contains(name) ? 700 : name == "recording" ? 334 : name.hasPrefix("live-") ? 492 : 600
     image.size = CGSize(width: w, height: round(w * image.size.height / image.size.width))
     cache[name] = image
     return image
@@ -201,7 +201,11 @@ show("now", "Time at a glance", 1.7, frames: 4)
 show("web", "Open a link   ·   ↩", 1.35, frames: 4)
 show("calculator", "Convert a transfer rate", 1.6)
 show("compact", "Settings   ·   ⌘ ,", 0.55)
-show("settings", "Settings   ·   ⌘ ,", 1.5)
+show("settings", "Settings   ·   ⌘ ,", 0.84)
+let header = box(name, pos)
+move(.init(x: header.maxX - 41, y: header.maxY - 34))
+show("settings-filter-open", "Filter settings   ·   ⌘ F", 0.8, frames: 6)
+show("settings", "Settings", 0.3, frames: 5)
 label = "Animations   ·   ←   →"
 for style in ["glide", "haze", "instant", "fade", "smooth"] {
     name = "motion-" + style
@@ -269,7 +273,7 @@ click(520, 36)
 show("bar-round", "Done   ·   ↩", 1.6, at: placed, frames: 5)
 clock = nil
 show("paste", "Paste Markdown   ·   ⌘ V", 1.35)
-show("reader", "Read in place   ·   ↩", 2.2)
+show("reader", "Open text   ·   ↩", 2.2)
 show("org", "Read Org notes   ·   Copy raw text", 2.35)
 show("snippets", "Snippets", 1.2)
 click(115, 96)
@@ -278,6 +282,8 @@ show("edited", "Edit the prompt", 1.1, frames: 3)
 click(535, 34)
 show("saved", "Save changes   ·   ⌘ S", 1, frames: 3)
 show("recording", "Dictate from any app   ·   Hold ⌥ Space", 1.65)
+show("live-0", "Live text   ·   Settings  ›  Voice", 1.05)
+show("live-1", "Live text   ·   Settings  ›  Voice", 1.32, frames: 3)
 show("voice", "Voice Transcription", 1.45)
 show("transcript", "Review before inserting", 1.25)
 click(558, 34)
@@ -292,19 +298,8 @@ click(56, 115)
 show("paused", "Pause one timer", 1.12, night: true, frames: 3)
 click(559, 34)
 show("new-timer", "New timer   ·   ⌘ N", 0.95, night: true)
-label = "Drag to choose minutes"
-let scale = box(name, pos)
-move(.init(x: scale.midX - 80, y: scale.maxY - 244))
-down = true
-animate(31) { t in
-    let minute = Int(lerp(25, 15, t).rounded())
-    name = minute == 25 ? "new-timer" : "ruler-" + String(minute)
-    cursor = .init(x: scale.midX - 80 + t * 160, y: scale.maxY - 244)
-    scene()
-}
-down = false
-hold(0.55)
-click(300, 342)
+show("duration", "Type a duration   ·   15 min", 1.3, night: true, frames: 3)
+click(554, 95)
 show("started", "Start timer   ·   ↩", 1.85, night: true)
 show("settings-dark", "Settings   ·   ⌘ ,", 1.35, night: true)
 show("rounded-dark", "Back to the launcher   ·   esc", 1.38, night: true)

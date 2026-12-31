@@ -16,39 +16,37 @@ struct LauncherGlyph: View {
                     p.addLine(to: CGPoint(x: endX, y: endY))
                 })
             }
-            func dot(_ x: CGFloat, _ y: CGFloat) {
-                ctx.fill(Path(ellipseIn: CGRect(x: x - 1.13, y: y - 1.13, width: 2.26, height: 2.26)), with: ink)
+            // Small deviations from the grid echo the hand-drawn marks on the site.
+            func arc(_ a: CGPoint, _ control: CGPoint, _ b: CGPoint) {
+                stroke(Path { p in
+                    p.move(to: a)
+                    p.addQuadCurve(to: b, control: control)
+                })
             }
             switch mode {
             case .calculator:
-                let body = Path(roundedRect: CGRect(x: 2.7, y: 1.6, width: 18.6, height: 20.8), cornerRadius: 5.6)
-                ctx.fill(body, with: tint)
-                stroke(body)
-                line(3.2, 10.6, 20.8, 10.6)
-                dot(7.6, 5.9)
-                dot(16.4, 5.9)
-                stroke(Path { p in
-                    p.move(to: .init(x: 10.3, y: 6.6))
-                    p.addQuadCurve(to: .init(x: 13.7, y: 6.6), control: .init(x: 12, y: 8.6))
-                })
-                for y in [14.5, 18.5] { dot(6.9, y); dot(11.1, y) }
-                line(16.5, 14.3, 16.5, 18.5)
-                line(14.4, 16.4, 18.6, 16.4)
+                // Four open operators. No housing, screen, or ornament.
+                arc(.init(x: 2.5, y: 6.6), .init(x: 5.8, y: 6.1), .init(x: 10, y: 6.25))
+                arc(.init(x: 6.2, y: 2.65), .init(x: 6, y: 6.1), .init(x: 6.5, y: 10))
+                arc(.init(x: 14.4, y: 6.6), .init(x: 17.8, y: 6.3), .init(x: 21.15, y: 6.5))
+                arc(.init(x: 3.4, y: 15), .init(x: 6.2, y: 18.3), .init(x: 9.3, y: 20.5))
+                arc(.init(x: 9, y: 14.9), .init(x: 6.2, y: 17.1), .init(x: 3.45, y: 20.8))
+                arc(.init(x: 14.15, y: 15.7), .init(x: 17.7, y: 15.3), .init(x: 21.2, y: 15.5))
+                arc(.init(x: 14.3, y: 19.9), .init(x: 17.4, y: 19.75), .init(x: 21.1, y: 19.9))
             case .document:
-                let cover = Path(roundedRect: CGRect(x: 4, y: 2.3, width: 17.5, height: 19.4), cornerRadius: 4.2)
-                ctx.fill(cover, with: tint)
-                stroke(cover)
-                for y in [7.0, 12.0, 17.0] { line(1.8, y, 6.2, y) }
-                ctx.fill(Path { p in
-                    p.move(to: .init(x: 13, y: 2.4))
-                    p.addLine(to: .init(x: 13, y: 10))
-                    p.addLine(to: .init(x: 15.5, y: 8.2))
-                    p.addLine(to: .init(x: 18, y: 10))
-                    p.addLine(to: .init(x: 18, y: 2.4))
-                    p.closeSubpath()
-                }, with: ink)
-                line(9.6, 13.2, 17.2, 13.2)
-                line(9.6, 16.7, 14, 16.7)
+                // A swept pen stroke and a short ink line stay legible at 24 pt.
+                var feather = Path()
+                feather.move(to: .init(x: 5.6, y: 16.5))
+                feather.addCurve(to: .init(x: 19.1, y: 2.2), control1: .init(x: 5, y: 9.8), control2: .init(x: 13, y: 2))
+                feather.addQuadCurve(to: .init(x: 20.7, y: 3.8), control: .init(x: 21.1, y: 1.85))
+                feather.addQuadCurve(to: .init(x: 18, y: 10.9), control: .init(x: 20.1, y: 8.2))
+                feather.addLine(to: .init(x: 14.4, y: 11.5))
+                feather.addLine(to: .init(x: 16.1, y: 13.2))
+                feather.addQuadCurve(to: .init(x: 5.6, y: 16.5), control: .init(x: 11.9, y: 17.6))
+                ctx.fill(feather, with: tint)
+                stroke(feather)
+                arc(.init(x: 2.65, y: 21), .init(x: 6.6, y: 14.3), .init(x: 14.7, y: 7.5))
+                arc(.init(x: 9.6, y: 21), .init(x: 15.1, y: 20.3), .init(x: 20.5, y: 20.75))
             case .web:
                 let earth = Path(ellipseIn: CGRect(x: 1.7, y: 1.7, width: 18.8, height: 18.8))
                 ctx.fill(earth, with: tint)

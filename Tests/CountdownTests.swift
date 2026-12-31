@@ -57,13 +57,17 @@ import Foundation
         assert(TimerDuration.seconds("1:") == nil)
         assert(TimerDuration.display(62.3) == "01:03")
         assert(TimerDuration.display(3600) == "1:00:00")
-        assert(MinuteScale.select(from: 1500, offset: -160) == 900)
-        assert(MinuteScale.select(from: 1500, offset: 80) == 1800)
-        assert(MinuteScale.select(from: 60, offset: -80) == 60)
-        assert(MinuteScale.select(from: 86400, offset: 80) == 86400)
-        assert(MinuteScale.select(from: 62, offset: 1) == 60)
+        assert(TimerDuration.seconds("25 min") == 1500)
+        assert(TimerDuration.seconds("1h 15m 5s") == 4505)
+        assert(TimerDuration.seconds("90s") == 90)
+        assert(TimerDuration.seconds("24h 1m") == nil)
+        assert(TimerDuration.seconds("1h3h") == nil)
+        assert(TimerDuration.seconds("2min broken") == nil)
+        assert(TimerDuration.seconds("0 s") == nil)
+        assert(TimerDuration.seconds("3 minutes") == 180)
+        assert(TimerDuration.seconds("3min20s") == 200)
         print(
-            "Countdown: 38 checks passed (independent named timers, pause/resume, persistence, expiration, deletion, duration bounds)."
+            "Countdown: 42 checks passed (independent named timers, pause/resume, persistence, expiration, deletion, duration bounds)."
         )
     }
 }

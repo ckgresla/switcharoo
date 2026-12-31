@@ -22,23 +22,39 @@ private struct InputLevel: View {
 struct CompactVoice: View {
     @ObservedObject var voice: Dictation
     var preview = false
+    var sample: String?
+    private var live: Bool { preview ? sample != nil : voice.showsLiveText }
+    private var line: String { sample ?? voice.liveText }
+    private var finalizing: Bool { voice.phase == .decoding && !preview }
     var body: some View {
         HStack(spacing: 14) {
             QuietIcon(name: "xmark", title: "Cancel recording") {
                 LauncherController.shared.dismiss(restoreFocus: true)
             }
-            if voice.phase == .recording || preview {
-                InputLevel(voice: voice, preview: preview)
+            if voice.phase == .recording || preview || (live && finalizing) {
+                if live {
+                    Text(line.isEmpty ? (finalizing ? "Transcribing…" : "Listening…") : line)
+                        .font(.system(size: 16)).lineSpacing(2).lineLimit(2).truncationMode(.head)
+                        .foregroundStyle(line.isEmpty ? Color.secondary : .primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel("Live text").accessibilityValue(line)
+                } else {
+                    InputLevel(voice: voice, preview: preview)
+                }
                 if preview { Text("0:12").monospacedDigit() }
                 else { Text(voice.started, style: .timer).monospacedDigit().fixedSize() }
-                QuietIcon(name: "checkmark", title: "Stop and insert", prominent: true) {
-                    voice.finish(insert: true)
-                }.keyboardShortcut(.return, modifiers: [])
+                if finalizing {
+                    ProgressView().controlSize(.small).frame(width: 34, height: 34)
+                } else {
+                    QuietIcon(name: "checkmark", title: "Stop and insert", prominent: true) {
+                        voice.finish(insert: true)
+                    }.keyboardShortcut(.return, modifiers: [])
+                }
             } else {
                 ProgressView().controlSize(.small)
                 Text(voice.phase == .decoding ? "Transcribing…" : "Preparing…").frame(width: 172, alignment: .leading)
             }
-        }.font(.system(size: 14, weight: .medium)).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.padding(.horizontal, live ? 16 : 0).font(.system(size: 14, weight: .medium)).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

@@ -71,7 +71,31 @@ struct CountdownCollection: Codable, Equatable {
 enum TimerDuration {
     // An unqualified number is minutes. Also accept m:ss and h:mm:ss.
     static func seconds(_ input: String) -> TimeInterval? {
-        let parts = input.trimmingCharacters(in: .whitespacesAndNewlines).split(
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count <= 48 else { return nil }
+        if trimmed.contains(where: \.isLetter) {
+            var scanner = trimmed.lowercased()[...]
+            var last = 86401, total = 0
+            while !scanner.isEmpty {
+                let digits = scanner.prefix(while: \.isNumber)
+                guard let value = Int(digits), value <= 86400 else { return nil }
+                scanner = scanner.dropFirst(digits.count).drop(while: \.isWhitespace)
+                let unit = scanner.prefix(while: \.isLetter)
+                let scale: Int
+                switch unit {
+                case "h", "hr", "hrs", "hour", "hours": scale = 3600
+                case "m", "min", "mins", "minute", "minutes": scale = 60
+                case "s", "sec", "secs", "second", "seconds": scale = 1
+                default: return nil
+                }
+                guard scale < last else { return nil }
+                last = scale
+                total += value * scale
+                scanner = scanner.dropFirst(unit.count).drop(while: \.isWhitespace)
+            }
+            return (1...86400).contains(total) ? Double(total) : nil
+        }
+        let parts = trimmed.split(
             separator: ":", omittingEmptySubsequences: false)
         guard (1...3).contains(parts.count),
             parts.allSatisfy({ !$0.isEmpty && $0.count <= 5 && $0.allSatisfy(\.isNumber) })
@@ -86,13 +110,5 @@ enum TimerDuration {
         return n >= 3600
             ? String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60)
             : String(format: "%02d:%02d", n / 60, n % 60)
-    }
-}
-
-enum MinuteScale {
-    static let spacing = 16.0
-    static func select(from seconds: Double, offset: Double) -> Double {
-        let minute = (seconds / 60 + offset / spacing).rounded()
-        return min(1440, max(1, minute)) * 60
     }
 }

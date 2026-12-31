@@ -127,6 +127,7 @@ struct WorkspaceConfiguration: Codable, Equatable {
     var saveDictations: Bool?
     var pushToTalk: Bool?
     var voiceFeedback: Bool?
+    var liveDictation: Bool?
     var voiceTrailingSpace: Bool?
     var restoreVoiceClipboard: Bool?
     var copyVoiceOnly: Bool?

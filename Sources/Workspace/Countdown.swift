@@ -8,11 +8,13 @@ final class CountdownModel: NSObject, ObservableObject, UNUserNotificationCenter
     @Published var now = Date()
     @Published var message = ""
     @Published var draftName = ""
-    @Published var draftDuration = "25:00"
+    @Published var draftDuration = "25 min"
     @Published var creating = false
     private var ticker: Timer?
     private var generations: [UUID: Int] = [:]
-    private let preview: Bool
+    let preview: Bool
+    var composing: Bool { creating || timers.isEmpty }
+    var panelHeight: CGFloat { composing ? (message.isEmpty ? 148 : 182) : 394 }
     var timers: [NamedCountdown] { collection.timers }
     init(preview: Bool = false) {
         self.preview = preview
@@ -189,9 +191,8 @@ struct CountdownView: View {
     @State private var query = ""
     @State private var finding = false
     @FocusState private var searchFocus: Bool
-    @FocusState private var durationFocus: Bool
     @Environment(\.colorScheme) private var scheme
-    private var composing: Bool { model.creating || model.timers.isEmpty }
+    private var composing: Bool { model.composing }
     private var filtered: [NamedCountdown] {
         model.timers.filter { query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) }
     }
@@ -219,7 +220,9 @@ struct CountdownView: View {
                 } else {
                     Spacer()
                 }
-                if !composing {
+                if composing {
+                    TimerEndLabel(model: model)
+                } else {
                     if finding {
                         TextField("Find timer", text: $query).textFieldStyle(.plain).frame(width: 150).focused(
                             $searchFocus)
@@ -242,8 +245,9 @@ struct CountdownView: View {
                 }
             }.padding(.leading, embedded ? 16 : 86).padding(.trailing, 24).frame(height: 68)
             if composing {
-                composer.transition(motion.transition)
-            } else {
+                TimerComposer(model: model).transition(motion.transition)
+            }
+            if !composing || (!embedded && !model.timers.isEmpty) {
                 ScrollView {
                     LazyVStack(spacing: 6) {
                         ForEach(filtered) { timer in CountdownRow(model: model, timer: timer) }
@@ -255,41 +259,10 @@ struct CountdownView: View {
         }.frame(maxWidth: 760, maxHeight: .infinity).frame(maxWidth: .infinity)
             .font(.system(size: 15)).background(ToolStyle.background(scheme))
             .tint(ToolStyle.accent(scheme)).animation(motion.animation, value: composing)
-            .onExitCommand(perform: back)
-    }
-    private var composer: some View {
-        let valid = TimerDuration.seconds(model.draftDuration) != nil
-        return VStack(spacing: 0) {
-            Spacer(minLength: 0)
-            TextField("Timer name", text: $model.draftName).textFieldStyle(.plain)
-                .font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center).onSubmit(add)
-            TextField("00:00", text: $model.draftDuration).textFieldStyle(.plain)
-                .font(.system(size: 68, weight: .light)).monospacedDigit()
-                .multilineTextAlignment(.center).focused($durationFocus)
-                .accessibilityLabel("Duration in minutes, minutes and seconds, or hours, minutes and seconds")
-                .onSubmit(add).padding(.top, 2)
-            if !valid {
-                Text("Use minutes, mm:ss or h:mm:ss up to 24 hours.").font(.caption).foregroundStyle(.secondary)
+            .onChange(of: model.panelHeight) { _, _ in
+                if embedded && !model.preview { LauncherController.shared.resize() }
             }
-            MinuteRuler(duration: $model.draftDuration).frame(maxWidth: 470).padding(.top, 24)
-            Spacer(minLength: 12)
-            Button(action: add) {
-                HStack(spacing: 9) {
-                    Image(systemName: "play.fill").font(.system(size: 12))
-                    Text("Start").font(.system(size: 16, weight: .medium))
-                }.frame(width: 124, height: 44)
-                    .foregroundStyle(ToolStyle.background(scheme)).background(ToolStyle.accent(scheme), in: Capsule())
-            }.buttonStyle(LauncherHoverStyle(radius: 22)).keyboardShortcut(.defaultAction)
-                .disabled(!valid).opacity(valid ? 1 : 0.4)
-        }.padding(.horizontal, 24).padding(.bottom, 30)
-    }
-    private func add() {
-        guard let seconds = TimerDuration.seconds(model.draftDuration) else { return }
-        if model.add(name: model.draftName, minutes: seconds / 60) {
-            model.draftName = ""
-            model.creating = false
-        }
+            .onExitCommand(perform: back)
     }
 }
 

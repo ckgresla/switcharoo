@@ -47,6 +47,51 @@ import Foundation
             done.signal()
         }
         precondition(done.wait(timeout: .now()+3) == .success)
+        // A preview can change. History and delivery receive the original
+        // complete utterance only, even if interim text was very different.
+        let previewed = DispatchSemaphore(value: 0)
+        let final = DispatchSemaphore(value: 0)
+        var calls = 0
+        let live = VoiceSession(preview: { text in
+            precondition(text == "Draft")
+            previewed.signal()
+        }, decode: { data in
+            calls += 1
+            if calls <= 7 {
+                precondition(data.count == 32_000 * min(calls, 6))
+                return "Draft"
+            }
+            precondition(data.count == 32_000 * 7)
+            return "Final"
+        })
+        for _ in 0..<7 {
+            second.withUnsafeBufferPointer { live.push($0.baseAddress!, count: $0.count) }
+            precondition(previewed.wait(timeout: .now()+2) == .success)
+        }
+        let before = try store.recent()
+        precondition(before.count == 2)
+        live.finish(archive: store) { output in
+            precondition(!output.partial && output.text == "Final")
+            final.signal()
+        }
+        precondition(final.wait(timeout: .now()+2) == .success)
+        let after = try store.recent()
+        precondition(after.count == 3 && after[0].text == "Final")
+        let started = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        let draining = DispatchSemaphore(value: 0)
+        let stopped = VoiceSession(preview: { _ in fatalError("Late preview after cancellation") }, decode: { _ in
+            started.signal()
+            release.wait()
+            draining.signal()
+            return "Late preview"
+        })
+        second.withUnsafeBufferPointer { stopped.push($0.baseAddress!, count: $0.count) }
+        precondition(started.wait(timeout: .now()+2) == .success)
+        stopped.cancel()
+        release.signal()
+        precondition(draining.wait(timeout: .now()+2) == .success)
+        print("Live voice checks passed (rolling preview, cancellation, final-only history)")
         let cancelled = VoiceSession { _ in fatalError("Decoded cancelled audio") }
         second.withUnsafeBufferPointer { cancelled.push($0.baseAddress!, count: $0.count) }
         cancelled.cancel()

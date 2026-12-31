@@ -16,7 +16,7 @@ enum LauncherRoute: Equatable {
         case .timers: return "Timers"
         case .windowControls: return "Window controls"
         case .calculator: return "Calculator"
-        case .reader: return "Reader"
+        case .reader: return "Text"
         case .snippets: return "Snippets"
         case .dictation: return "Voice Transcription"
         }
@@ -50,6 +50,7 @@ final class LauncherModel: ObservableObject {
     @Published var document = ""
     @Published var settingsSection = "General"
     @Published var settingsFilter = ""
+    @Published var filterPinned = false
     var settingsHeight: CGFloat {
         switch settingsSection {
         case "Layout": return LauncherPlacement.barSize.height
@@ -67,6 +68,7 @@ final class LauncherModel: ObservableObject {
     func openSection(_ name: String) {
         settingsFilter = ""
         addingWidget = false
+        filterPinned = false
         settingsSection = name
         focusGeneration += 1
         didChangeRoute?()
@@ -80,7 +82,7 @@ final class LauncherModel: ObservableObject {
     }
     func stage(_ text: String) {
         guard text.utf8.count <= 2_000_000 else {
-            message = "Reader accepts up to 2 MB."
+            message = "Text accepts up to 2 MB."
             return
         }
         document = text
@@ -355,6 +357,7 @@ final class LauncherModel: ObservableObject {
     }
     func navigate(_ route: LauncherRoute) {
         if route == .settings && self.route != .windowControls {
+            filterPinned = false
             settingsSection = "General"
             settingsFilter = ""
         }
@@ -386,6 +389,10 @@ final class LauncherModel: ObservableObject {
             settingsFilter = ""
             return
         }
+        if route == .settings && filterPinned {
+            filterPinned = false
+            return
+        }
         if route == .settings && settingsSection == "Vocabulary" {
             openSection("Voice")
             return
@@ -405,7 +412,7 @@ final class LauncherModel: ObservableObject {
         if staged {
             return [
                 .init(
-                    id: "reader", title: "Open in Reader",
+                    id: "reader", title: "Open text",
                     detail: "\(document.utf8.count.formatted()) bytes · Temporary", symbol: "doc.richtext",
                     action: .route(.reader))
             ]

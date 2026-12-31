@@ -231,7 +231,7 @@ struct LauncherView: View {
         case .google: return model.lookup?.service ?? "Google"
         case .search: return "Browse commands"
         case .calculator: return "Calculator"
-        case .document: return "Open in Reader"
+        case .document: return "Open text"
         case .web: return "Open in browser"
         }
     }

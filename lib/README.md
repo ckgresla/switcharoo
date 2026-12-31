@@ -16,4 +16,4 @@ Use **Keep a copy in Switcharoo** to copy an existing model. The helper stages t
 
 Download is explicit. The helper resumes a partial archive if the server confirms the requested range, checks the catalog digest, unpacks into a temporary directory and verifies the required files before renaming. Already installed models are checked for file presence and size. The original archive checksum cannot be applied to an extracted folder.
 
-Swift sends length-prefixed 16 kHz mono signed PCM to the bundled worker over stdin. The worker returns one JSON string per chunk. The app starts a separate process per audio chunk so model memory is released on exit. No remote speech API is enabled. No weights are bundled.
+Swift sends length-prefixed 16 kHz mono signed PCM to the bundled worker over stdin. The worker returns one JSON string per chunk. A serial decoder lazily opens one worker per recording and reuses its model for preview and final frames. No more than one preview request can be outstanding. The worker is released at the end of the session. No remote speech API is enabled. No weights are bundled.

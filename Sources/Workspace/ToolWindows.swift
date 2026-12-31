@@ -43,7 +43,7 @@ final class ToolWindowHost: NSObject, NSWindowDelegate {
         let window = NSWindow(
             contentRect: .init(x: 0, y: 0, width: 720, height: 640),
             styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Reader"
+        window.title = "Text"
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.delegate = self

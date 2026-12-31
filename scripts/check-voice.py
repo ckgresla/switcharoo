@@ -27,6 +27,9 @@ with tempfile.TemporaryDirectory() as directory:
     via_app = subprocess.check_output([app, "--voice-check"], input=samples, timeout=45)
     assert json.loads(via_app) == lines[0]
     print("Swift to bundled voice helper passed")
+    live = subprocess.check_output([app, "--voice-check", "--live"], input=samples, timeout=45)
+    assert json.loads(live) == lines[0]
+    print("Live speech appeared before stop and only the complete utterance was saved")
     vocab = json.dumps(dict(language="en", words=["MeetIng"], fillers=["tomorrow"], clean=True)).encode()
     packet = struct.pack("<I", len(vocab)) + vocab + frame
     cleaned = json.loads(subprocess.check_output([sys.argv[1], "--dictate"], input=packet, timeout=45))

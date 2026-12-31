@@ -8,12 +8,12 @@ A keyboard-first macOS launcher, window switcher and workspace. The input stays 
 
 - Open the launcher with **⌥⌘Space** or your saved shortcut. Type `now` to check the time, then press Return to copy it. Dismiss an unfinished search and reopen it to resume.
 - Press **⌘,**, type `layout` and press Return. Drag the bar itself, pull its lower-right corner to change its shape or use **Add widget**. Clocks, dates and short notes can appear with the launcher or stay on the desktop.
-- Choose **Animations** in Settings. Try Instant, Fade, Smooth, Glide or Haze. Use the arrow keys to adjust animations and corners.
-- Paste Markdown or Org notes and press Return to read them. Copy the raw text, open a separate window, or save a snippet.
-- Hold **⌥Space** to talk and release to insert. Turn off **Hold shortcut to talk** under **Settings · Voice** for tap-to-toggle. Open **Voice Transcription** for review and click the history button to recover, edit or copy past dictations. Text is saved locally unless you turn off **Settings · Voice · Save dictations on this Mac**.
+- In Settings, hover over the magnifier, press ⌘F or start typing to filter. Choose **Animations** to change transitions. Try Instant, Fade, Smooth, Glide or Haze. Use the arrow keys to adjust animations and corners.
+- Paste Markdown or Org notes and press Return to open **Text**. Copy the raw text, open a separate window, or save a snippet.
+- Hold **⌥Space** to talk and release to insert. Turn off **Hold shortcut to talk** under **Settings · Voice** for tap-to-toggle. Enable **Settings · Voice · Show live text** for a wider preview. Open **Voice Transcription** for review and click the history button to recover, edit or copy past dictations. Text is saved locally unless you turn off **Settings · Voice · Save dictations on this Mac**.
 - Try `weather in London`, `BA1444`, `stock Apple` or `time from Paris to Lyon`. Return opens Google or Maps in the launcher. **Open in browser** continues in your default browser.
 - Local clocks and dates follow macOS as you travel. Choose a city to pin that clock to a particular time zone.
-- Drag the minute scale in **New timer** or enter an exact duration. Choose **Settings · Advanced · Show active timers in bar** to see the next countdown in the empty launcher. Click the time to open all timers.
+- Type a duration like `90s` or `1h 15m` in **New timer** and press Return. The header shows the end time. Choose **Settings · Advanced · Show active timers in bar** to see the next countdown in the empty launcher. Click the time to open all timers.
 - Use **⌥Tab** to find a window and **⌘Tab** to cycle. Switcharoo combines on-screen windows, other Spaces and macOS Accessibility results.
 
 [Offscreen walkthrough (MP4)](assets/switcharoo-demo.mp4) · [Corner options](assets/corners.png) · [Reference](docs/REFERENCE.md) · [Calculator coverage](CALCULATOR_PARITY.md)

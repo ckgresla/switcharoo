@@ -88,6 +88,9 @@ enum LauncherDiagnostics {
             model.query = ""
             model.navigate(.settings)
             await capture("settings", model.settingsHeight)
+            model.filterPinned = true
+            await capture("settings-filter-open", model.settingsHeight)
+            model.filterPinned = false
             await capture("settings-dark", model.settingsHeight, dark: true)
             for motion in PanelMotion.allCases {
                 Workspace.shared.edit { $0.motion = motion }
@@ -218,6 +221,10 @@ enum LauncherDiagnostics {
             await capture("edit-voice", 400)
             history.visible = false
             await component("recording", CompactVoice(voice: .shared, preview: true).background(.white, in: RoundedRectangle(cornerRadius: 25)), width: 334, height: 72)
+            for (index, line) in ["The meeting starts", "The meeting starts at nine tomorrow morning."].enumerated() {
+                await component("live-\(index)", CompactVoice(voice: .shared, preview: true, sample: line)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 25)), width: 492, height: 72)
+            }
             model.navigate(.schedule)
             await capture("schedule")
             model.navigate(.timers)
@@ -225,13 +232,10 @@ enum LauncherDiagnostics {
             await capture("timers", 394, dark: true)
             timers.creating = true
             timers.draftName = "Read"
-            await capture("new-timer-light", 394)
-            await capture("new-timer", 394, dark: true)
-            for minute in (15...24).reversed() {
-                timers.draftDuration = TimerDuration.display(Double(minute * 60))
-                await capture("ruler-\(minute)", 394, dark: true, fast: true)
-            }
-            await capture("duration", 394, dark: true)
+            await capture("new-timer-light", timers.panelHeight)
+            await capture("new-timer", timers.panelHeight, dark: true)
+            timers.draftDuration = "15 min"
+            await capture("duration", timers.panelHeight, dark: true)
             timers.creating = false
             timers.now = timers.now.addingTimeInterval(1)
             await capture("tick", 394, dark: true)

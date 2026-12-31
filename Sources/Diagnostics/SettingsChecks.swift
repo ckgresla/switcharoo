@@ -39,6 +39,11 @@ extension App {
             precondition(delegate.control(field, textView: NSTextView(), doCommandBy: selector))
         }
         await settle()
+        precondition(!model.filterPinned && model.settingsFilter.isEmpty)
+        model.filterPinned = true
+        await settle()
+        command(#selector(NSResponder.cancelOperation(_:)))
+        precondition(!model.filterPinned && model.route == .settings)
         command(#selector(NSResponder.moveDown(_:)))
         await settle()
         command(#selector(NSResponder.moveRight(_:)))

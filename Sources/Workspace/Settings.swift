@@ -36,6 +36,8 @@ struct SwitcharooSettingsView: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError = ""
     @State private var selected = 0
+    @State private var hoveringFilter = false
+    private var showFilter: Bool { hoveringFilter || model.filterPinned || !model.settingsFilter.isEmpty }
     @State private var recording: AppShortcutID?
     private var section: String { model.settingsSection }
     private var config: WorkspaceConfiguration { workspace.config }
@@ -121,6 +123,9 @@ struct SwitcharooSettingsView: View {
                     title: "Voice Transcription", symbol: "mic",
                     value: WMRecorderButton.label(shortcuts.configuration[.dictation])
                 ) { model.navigate(.dictation) })
+            items.append(.init(title: "Show live text", symbol: "captions.bubble", enabled: config.liveDictation == true) {
+                workspace.edit { $0.liveDictation = $0.liveDictation != true }
+            })
             items.append(page("Vocabulary", "text.book.closed"))
             items.append(.init(title: "Save dictations on this Mac", symbol: "clock.arrow.circlepath",
                 enabled: config.saveDictations != false) {
@@ -246,13 +251,26 @@ struct SwitcharooSettingsView: View {
                 Circle().fill(.tertiary).frame(width: 4, height: 4)
                 Text(section).font(.system(size: 16)).foregroundStyle(.secondary)
                 LauncherDragArea().frame(minWidth: 12, maxWidth: .infinity, maxHeight: .infinity)
-                Image(systemName: "magnifyingglass").font(.system(size: 15)).foregroundStyle(.secondary)
-                LauncherSearchField(
-                    text: $model.settingsFilter, focusGeneration: model.focusGeneration,
-                    move: {
-                        selected = SettingsNavigation.step(selected, by: $0, count: filtered.count)
-                    }, submit: submit, escape: model.back, filtering: true, adjust: adjust
-                ).frame(width: 100, height: 30)
+                HStack(spacing: 0) {
+                    Button {
+                        model.filterPinned = true
+                        model.focusGeneration += 1
+                    } label: {
+                        Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium))
+                            .frame(width: 34, height: 34)
+                    }.buttonStyle(.plain).keyboardShortcut("f").accessibilityLabel("Filter settings")
+                    // Keep the native editor mounted, even at rest. Typing, arrows
+                    // and Return must work before the pointer enters the toolbar.
+                    LauncherSearchField(
+                        text: $model.settingsFilter, focusGeneration: model.focusGeneration,
+                        move: { selected = SettingsNavigation.step(selected, by: $0, count: filtered.count) },
+                        submit: submit, escape: model.back, filtering: true, adjust: adjust
+                    ).frame(width: 126, height: 30).frame(width: showFilter ? 126 : 1, alignment: .leading)
+                        .clipped().opacity(showFilter ? 1 : 0).allowsHitTesting(showFilter)
+                }
+                .background(.primary.opacity(showFilter ? 0.055 : 0), in: Capsule())
+                .contentShape(Rectangle()).onHover { hoveringFilter = $0 }
+                .animation(motion.animation, value: showFilter)
             }.padding(.leading, 16).padding(.trailing, 24).frame(height: 68)
             ScrollViewReader { proxy in
                 ScrollView {
