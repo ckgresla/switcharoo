@@ -13,6 +13,17 @@ extension App {
             lookupCheck()
             return true
         }
+        if CommandLine.arguments.contains("--now-playing-check") {
+            // Read a single event from the bundled listener. Do not print media metadata.
+            let listener = MediaEvents()
+            listener.observe(change: { item in
+                print("Now Playing event received, active:", item != nil, "seek:", item?.seek(0) != nil)
+                listener.stop()
+                NSApp.terminate(nil)
+            }, unavailable: { exit(1) })
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { listener.stop(); exit(2) }
+            return true
+        }
         if CommandLine.arguments.contains("--workspace-checks") {
             workspaceChecks()
             return true

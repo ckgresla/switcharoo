@@ -1,3 +1,7 @@
+# MediaRemote Adapter
+
+Switcharoo bundles the [MediaRemote Adapter](https://github.com/ungive/mediaremote-adapter) by Jonas van den Berg and contributors under the BSD 3-Clause License. The full notice is in lib/mediaremote-adapter/LICENSE and the application resource LICENSE-MediaRemoteAdapter.
+
 # Implementation references
 
 Switcharoo's window manager is a native implementation, with no runtime dependency on Rectangle or Raycast. The cross-display size/position/size sequence in `WMExecutor.apply` follows the approach documented in Rectangle's `AccessibilityElement.setFrame`. Rectangle's Accessibility and window-mover sources were consulted for macOS behavior and edge cases.

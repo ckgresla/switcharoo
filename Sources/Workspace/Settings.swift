@@ -217,6 +217,9 @@ struct SwitcharooSettingsView: View {
                         CornerStyle.allCases.first(where: { $0.radius == workspace.currentRadius })?.next
                             ?? .rounded)
                 },
+                .init(title: "Corner infill", symbol: "rectangle.inset.filled", enabled: config.cornerInfill == true) {
+                    workspace.edit { $0.cornerInfill = $0.cornerInfill != true }
+                },
                 .init(title: "Open at login", symbol: "power", enabled: launchAtLogin) {
                     setLogin(!launchAtLogin)
                 },
@@ -297,7 +300,7 @@ struct SwitcharooSettingsView: View {
                             setting(row, index: index).id(row.id)
                                 .padding(
                                     .top,
-                                    section == "General" && model.settingsFilter.isEmpty && index == 5 ? 12 : 0)
+                                    section == "General" && model.settingsFilter.isEmpty && index == 6 ? 12 : 0)
                         }
                     }.padding(.horizontal, 14).padding(.bottom, 8)
                 }.scrollIndicators(.hidden)

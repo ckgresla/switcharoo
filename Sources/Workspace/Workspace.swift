@@ -53,8 +53,8 @@ enum MenuCommand: String, Codable, CaseIterable, Identifiable {
 
 enum WidgetKind: String, Codable, CaseIterable {
     // Keep existing note widgets readable while retiring the creation option.
-    case clock, date, batteries, timers, text
-    static let allCases: [Self] = [.clock, .date, .batteries, .timers]
+    case clock, date, batteries, timers, music, text
+    static let allCases: [Self] = [.clock, .date, .batteries, .timers, .music]
 }
 enum PanelMotion: String, Codable, CaseIterable {
     case instant, fade, smooth, glide, haze
@@ -131,14 +131,19 @@ struct ClockWidget: Codable, Equatable, Identifiable {
     var alwaysVisible: Bool?
     var style: WidgetStyle?
     var layout: WidgetStyle { style ?? .standard }
+    var size: CGSize {
+        guard kind == .music else { return layout.size }
+        let height: CGFloat = layout == .compact ? 44 : layout == .large ? 58 : 50
+        return CGSize(width: layout.size.width, height: height)
+    }
     var hasBackground: Bool { background ?? true }
     func visible(launcher: Bool) -> Bool { launcher || alwaysVisible == true }
     func frame(in area: CGRect) -> CGRect {
         LauncherPlacement.clamp(
             CGRect(
-                x: area.minX + x * area.width - layout.size.width / 2,
-                y: area.minY + y * area.height - layout.size.height / 2,
-                width: layout.size.width, height: layout.size.height),
+                x: area.minX + x * area.width - size.width / 2,
+                y: area.minY + y * area.height - size.height / 2,
+                width: size.width, height: size.height),
             to: area)
     }
 }
@@ -149,6 +154,7 @@ struct WorkspaceConfiguration: Codable, Equatable {
     var showTime = false
     var barClockStyle: WidgetStyle?
     var showTimers: Bool?
+    var cornerInfill: Bool?
     var fullLauncher: Bool?
     var saveDictations: Bool?
     var pushToTalk: Bool?
@@ -361,8 +367,8 @@ extension Workspace {
                     ]
                 // Prefer the nearest empty space under the bar, then search above and alongside it.
                 let candidates = (1...12).flatMap { row -> [CGPoint] in
-                    let dy = (avoiding.height + style.size.height) / 2 + 20 + Double(row - 1) * (style.size.height + 20)
-                    let dx = style.size.width + 20
+                    let dy = (avoiding.height + widget.size.height) / 2 + 20 + Double(row - 1) * (widget.size.height + 20)
+                    let dx = widget.size.width + 20
                     return [avoiding.midX, avoiding.midX - dx, avoiding.midX + dx].flatMap { x in
                         [CGPoint(x: x, y: avoiding.midY - dy), CGPoint(x: x, y: avoiding.midY + dy)]
                     }

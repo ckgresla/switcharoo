@@ -6,6 +6,11 @@ import Foundation
         defer { try? FileManager.default.removeItem(at: temp) }
         let store = Workspace(directory: temp)
         let initial = store.config
+        precondition(initial.cornerInfill != true)
+        var corners = initial
+        corners.cornerInfill = true
+        let restored = try Workspace.decode(JSONEncoder().encode(corners))
+        precondition(restored.cornerInfill == true && restored.cornerRadius == initial.cornerRadius)
         var legacy = initial
         legacy.menu = [.settings, .schedule, .timers]
         legacy.moveMenuItem(.timers, by: -1)
@@ -13,7 +18,7 @@ import Foundation
         legacy.sources += [.appearance, .windows, .layouts]
         let upgraded = try Workspace.decode(JSONEncoder().encode(legacy))
         precondition(upgraded.sources == initial.sources && upgraded.menu == legacy.menu)
-        precondition(!store.addWidget(.text, label: "No new notes") && WidgetKind.allCases == [.clock, .date, .batteries, .timers])
+        precondition(!store.addWidget(.text, label: "No new notes") && WidgetKind.allCases == [.clock, .date, .batteries, .timers, .music])
         precondition(
             store.edit { cfg in
                 cfg.sources.removeAll { $0 == .calculator }

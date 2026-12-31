@@ -2,6 +2,51 @@ import AppKit
 import SwiftUI
 
 extension App {
+    @MainActor private func checkPlaybackAndCorners() {
+        let now = Date(timeIntervalSince1970: 500)
+        var payload: [String: Any] = [
+            "title": "Example", "artist": "Studio", "playing": true,
+            "timestampEpochMicros": 496_000_000, "elapsedTimeMicros": 12_000_000,
+            "durationMicros": 180_000_000, "playbackRate": 1.5, "processIdentifier": 42,
+            "supportedCommands": [["id": 0, "enabled": true], ["id": 24, "enabled": true],
+                                  ["id": 4, "enabled": false], ["id": 1, "enabled": true]]
+        ]
+        let model = NowPlaying()
+        let item = PlayingTrack.parse(payload, now: now)!
+        precondition(item.current(now) == 18 && item.seek(0.25) == ["seek", "45000000"])
+        precondition(item.seek(-1) == ["seek", "0"] && item.seek(.nan) == nil)
+        precondition(!item.supports(4) && item.toggle == 1)
+        model.receive(item)
+        model.receive(nil)
+        precondition(model.track?.title == "Example" && model.track?.playing == false && model.track?.seek(1) == nil)
+        payload["title"] = "Browser playback"
+        payload["bundleIdentifier"] = "test.browser"
+        payload["durationMicros"] = 0
+        model.receive(PlayingTrack.parse(payload))
+        precondition(model.track?.title == "Browser playback" && model.track?.seek(0.5) == nil)
+        var peaks = WaveformHistory()
+        peaks.add(0.4, fraction: 0.2)
+        peaks.add(0.8, fraction: 0.2)
+        peaks.add(1.2, fraction: 1)
+        precondition(peaks.bins[20] == 0.8 && peaks.bins[50] == 0 && peaks.bins[99] == 1)
+        for frame in [CGRect(x: -1920, y: 200, width: 1920, height: 1080), CGRect(x: 0, y: 0, width: 1512, height: 982)] {
+            let corners = CornerInfill.corners(frame)
+            precondition(corners.count == 4 && corners.allSatisfy { frame.contains($0) })
+            for corner in corners {
+                let view = InfillView(frame: .init(origin: .zero, size: corner.size))
+                view.displaySize = frame.size
+                view.setBoundsOrigin(.init(x: corner.minX - frame.minX, y: corner.minY - frame.minY))
+                let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+                view.cacheDisplay(in: view.bounds, to: image)
+                let x = corner.minX == frame.minX ? 1 : image.pixelsWide - 2
+                let y = corner.minY == frame.minY ? image.pixelsHigh - 2 : 1
+                precondition(image.colorAt(x: x, y: y)!.alphaComponent > 0.9)
+                precondition(image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 2)!.alphaComponent < 0.1)
+            }
+        }
+        print("Now Playing handoff, seek, playback controls, history gaps and multi-display corner masks passed")
+    }
+
     @MainActor private func checkTemporalTyping() async {
         let phrase = "now minus tomorrow in minutes"
         for pace in [24, 135] {
@@ -234,6 +279,7 @@ extension App {
         print("Workspace routes and switcher paging passed. 1,000-item search median \(elapsed.sorted()[15]) ms")
         Task { @MainActor in
             await self.checkTemporalTyping()
+            self.checkPlaybackAndCorners()
             await self.checkTypingCorners()
             await self.checkWindowMotion()
             await self.offscreenSettingsChecks()

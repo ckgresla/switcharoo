@@ -95,6 +95,18 @@ enum LauncherDiagnostics {
                     .background(.white, in: RoundedRectangle(cornerRadius: 24)), width: 392, height: 116)
                 await component("transcribing", CompactVoice(voice: .shared, preview: true, working: true)
                     .background(.white, in: Capsule()), width: 216, height: 40)
+                let demoClock = ClockWidget(zone: ClockWidget.systemZone, label: "Music", kind: .music)
+                for dark in [false, true] {
+                    let theme = dark ? "dark" : "light"
+                    await component("music-" + theme, MusicCard(player: .example, clock: demoClock)
+                        .environment(\.colorScheme, dark ? .dark : .light),
+                        width: demoClock.size.width, height: demoClock.size.height)
+                    await component("player-" + theme, MusicCard(player: .example, clock: demoClock, expanded: true)
+                        .environment(\.colorScheme, dark ? .dark : .light),
+                        width: MusicCard.openSize.width, height: MusicCard.openSize.height)
+                }
+                model.openSection("General")
+                await capture("general-infill", model.settingsHeight)
                 await component("widget-picker", WidgetComposer(close: {}).background(.white, in: RoundedRectangle(cornerRadius: 19)),
                     width: 316, height: 450)
                 await component("clock-styles", HStack(spacing: 24) {

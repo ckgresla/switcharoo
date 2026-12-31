@@ -7,7 +7,7 @@ A keyboard-first macOS launcher, window switcher and workspace. The input stays 
 ## Try it
 
 - Open the launcher with **⌥⌘Space** or your saved shortcut. Type `now` to check the time, then press Return to copy it. Toggle the shortcut to resume the current page, filter or draft. **Compact** opens with just a search field. Choose **Full** in **Settings · General** to start with a scrollable list.
-- Press **⌘,**, type `layout` and press Return. Drag the bar itself, pull its lower-right corner to change its shape or use **Add widget**. Clocks, dates, batteries and the next running timer can appear with the launcher or stay on the desktop.
+- Press **⌘,**, type `layout` and press Return. Drag the bar itself, pull its lower-right corner to change its shape or use **Add widget**. Clocks, dates, batteries, music and the next running timer can appear with the launcher or stay on the desktop.
 - In Settings, hover over the magnifier, press ⌘F or start typing to filter. Open **Window Management** to filter placements and edit shortcuts. Hover over each option in **Animations** to preview transitions. Try Instant, Fade, Smooth, Glide or Haze. Use the arrow keys to adjust animations and corners.
 - Paste Markdown or Org notes and press Return to open **Text**. ⌘Q closes a standalone Text window and keeps Switcharoo running. Copy the raw text, open a separate window, or save a snippet.
 - Hold **⌥Space** to talk and release to insert. Turn off **Hold shortcut to talk** under **Settings · Voice** for tap-to-toggle. Enable **Settings · Voice · Show live text** for a wider preview. Click the waveform or words to switch modes during a recording. Open **Voice Transcription** for review and click the history button to recover, edit or copy past dictations. Text is saved locally unless you turn off **Settings · Voice · Save dictations on this Mac**.
@@ -21,7 +21,7 @@ A keyboard-first macOS launcher, window switcher and workspace. The input stays 
 
 ## Build and check
 
-Use macOS 14 or newer, a Swift toolchain with SwiftUI, Python 3 and stable Rust with rustfmt. A first build needs network access for the pinned SDK, Rust dependencies and ONNX Runtime.
+Use macOS 14 or newer, a Swift toolchain with SwiftUI, CMake, Python 3 and stable Rust with rustfmt. A first build needs network access for the pinned SDK, Rust dependencies and ONNX Runtime.
 
 ```sh
 ./fetch-calculator-sdk.sh

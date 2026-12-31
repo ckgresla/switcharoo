@@ -17,6 +17,10 @@ if [[ ! -d "$SOULVER/SoulverCore.framework" ]]; then
   exit 1
 fi
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources" "$STAGE/Contents/Frameworks"
+bash scripts/build-media.sh
+ditto .build/mediaremote/MediaRemoteAdapter.framework "$STAGE/Contents/Frameworks/MediaRemoteAdapter.framework"
+cp lib/mediaremote-adapter/bin/mediaremote-adapter.pl "$STAGE/Contents/Resources/"
+cp lib/mediaremote-adapter/LICENSE "$STAGE/Contents/Resources/LICENSE-MediaRemoteAdapter"
 ditto "$SOULVER/SoulverCore.framework" "$STAGE/Contents/Frameworks/SoulverCore.framework"
 cp Info.plist "$STAGE/Contents/Info.plist"
 ditto Resources "$STAGE/Contents/Resources"
@@ -34,6 +38,7 @@ mv "$STAGE/Contents/MacOS/switcharoo.new" "$STAGE/Contents/MacOS/switcharoo"
 if security find-identity -p codesigning 2>/dev/null | grep -F -q "\"$IDENTITY\""; then
   codesign --force --sign "$IDENTITY" "$STAGE/Contents/MacOS/switcharoo-voice"
   codesign --force --sign "$IDENTITY" "$STAGE/Contents/Frameworks/SoulverCore.framework"
+  codesign --force --sign "$IDENTITY" "$STAGE/Contents/Frameworks/MediaRemoteAdapter.framework"
   codesign --force --sign "$IDENTITY" "$STAGE"
 else
   if [[ "$MODE" == --install && -d "$APP" ]]; then

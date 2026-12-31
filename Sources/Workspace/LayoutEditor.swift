@@ -60,12 +60,13 @@ struct WidgetComposer: View {
                         kind = item
                         label = ""
                     } label: {
-                        Text(item.rawValue.capitalized).font(.system(size: 13)).fixedSize().frame(maxWidth: .infinity).frame(height: 32)
+                        Text(item.rawValue.capitalized).font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.88)
+                            .frame(maxWidth: .infinity).frame(height: 32)
                             .background(.primary.opacity(item == kind ? 0.09 : 0), in: Capsule())
                     }.buttonStyle(.plain)
                 }
             }
-            ClockFace(clock: sample)
+            ClockFace(clock: sample, music: .example)
                 .id(style).transition(PanelMotion.current.transition)
                 .frame(maxWidth: .infinity).frame(height: 140)
                 .background(background ? Color.primary.opacity(0.045) : Color(white: 0.22), in: RoundedRectangle(cornerRadius: 17))

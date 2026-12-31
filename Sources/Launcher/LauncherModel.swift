@@ -57,6 +57,7 @@ final class LauncherModel: ObservableObject {
         case "Search": return 370
         case "Animations": return 486
         case "Window Management": return 604
+        case "General": return 669
         default: return 628
         }
     }

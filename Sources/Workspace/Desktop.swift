@@ -41,11 +41,19 @@ struct TimeAnswer: View {
 struct ClockFace: View {
     @ObservedObject private var system = SystemTime.shared
     var clock: ClockWidget
+    var expanded = false
+    var toggle: () -> Void = {}
+    var music: NowPlaying = .shared
     @Environment(\.colorScheme) private var scheme
     private var layout: WidgetStyle { clock.layout }
     private var large: Bool { layout == .large }
     private var compact: Bool { layout == .compact }
     var body: some View {
+        if clock.kind == .music {
+            MusicCard(player: music, clock: clock, expanded: expanded, toggle: toggle)
+        } else { regular }
+    }
+    @ViewBuilder private var regular: some View {
         let zone = clock.resolvedZone(local: system.zone)
         let radius: CGFloat = compact ? 22 : large ? 24 : 19
         TimelineView(.everyMinute) { context in
@@ -66,6 +74,7 @@ struct ClockFace: View {
                     if large { Text(context.date, format: .dateTime.year()).font(.system(size: 13)).opacity(0.72) }
                 case .batteries: BatteryWidget(layout: layout)
                 case .timers: TimerWidget(model: .shared, layout: layout)
+                case .music: EmptyView()
                 case .text: Text(clock.label).font(.system(size: 17, weight: .medium)).lineLimit(2)
                 }
             }.lineLimit(1).minimumScaleFactor(0.65).environment(\.timeZone, zone)
@@ -83,12 +92,13 @@ private final class ClockPanel: NSPanel {
     private(set) var widget: ClockWidget
     private let guides = LauncherGuides()
     private var anchor: (mouse: CGPoint, origin: CGPoint)?
+    private var expanded = false
     var moving: Bool { anchor != nil }
     init(_ clock: ClockWidget) {
         id = clock.id
         widget = clock
         super.init(
-            contentRect: .init(origin: .zero, size: clock.layout.size), styleMask: [.borderless, .nonactivatingPanel],
+            contentRect: .init(origin: .zero, size: clock.size), styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
@@ -97,21 +107,41 @@ private final class ClockPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        let host = NSHostingView(rootView: ClockFace(clock: clock))
+        let host = NSHostingView(rootView: face)
         host.sizingOptions = []
         contentView = host
+    }
+    private var face: ClockFace {
+        ClockFace(clock: widget, expanded: expanded, toggle: { [weak self] in self?.toggleMusic() })
+    }
+    private func toggleMusic() {
+        guard widget.kind == .music, let area = screen?.visibleFrame else { return }
+        expanded.toggle()
+        (contentView as? NSHostingView<ClockFace>)?.rootView = face
+        render(widget, area: area)
+        presentation.run(self, entering: true, style: .current)
     }
     func render(_ clock: ClockWidget, area: CGRect) {
         let resized = widget.layout != clock.layout
         if clock != widget {
             widget = clock
-            (contentView as? NSHostingView<ClockFace>)?.rootView = ClockFace(clock: clock)
+            if clock.kind != .music { expanded = false }
+            (contentView as? NSHostingView<ClockFace>)?.rootView = face
         }
-        let target = clock.frame(in: area)
+        let collapsed = clock.frame(in: area)
+        let size = MusicCard.openSize
+        let target = expanded ? LauncherPlacement.clamp(
+            CGRect(x: collapsed.midX - size.width / 2, y: collapsed.midY - size.height / 2,
+                   width: size.width, height: size.height), to: area) : collapsed
+        hasShadow = expanded || clock.hasBackground
         if target != frame { setFrame(target, display: true) }
         if resized && presented { presentation.run(self, entering: true, style: .current) }
     }
     override func sendEvent(_ event: NSEvent) {
+        if expanded && event.type != .rightMouseDown {
+            super.sendEvent(event)
+            return
+        }
         if event.type == .leftMouseDown {
             anchor = (NSEvent.mouseLocation, frame.origin)
         } else if event.type == .leftMouseDragged, let anchor {
@@ -122,8 +152,14 @@ private final class ClockPanel: NSPanel {
                     x: anchor.origin.x + point.x - anchor.mouse.x,
                     y: anchor.origin.y + point.y - anchor.mouse.y))
             guides.update(frame: frame, screen: screen)
-        } else if event.type == .leftMouseUp, moving {
+        } else if event.type == .leftMouseUp, let origin = anchor {
             guides.hide()
+            if widget.kind == .music, hypot(NSEvent.mouseLocation.x - origin.mouse.x,
+                                            NSEvent.mouseLocation.y - origin.mouse.y) < 4 {
+                anchor = nil
+                toggleMusic()
+                return
+            }
             anchor = nil
             guard let screen else { return }
             let area = screen.visibleFrame
@@ -179,9 +215,11 @@ private final class ClockPanel: NSPanel {
 final class Desktop: NSObject {
     static let shared = Desktop()
     private var launcherVisible = false
+    private let infill = CornerInfill()
     func setLauncherVisible(_ visible: Bool) {
         guard launcherVisible != visible else { return }
         launcherVisible = visible
+        NowPlaying.shared.configure(Workspace.shared.config.clocks, launcher: visible)
         PowerLevels.shared.setVisible(Workspace.shared.config.clocks.contains { $0.kind == .batteries && $0.visible(launcher: visible) })
         for clock in Workspace.shared.config.clocks {
             if clock.visible(launcher: visible) {
@@ -209,6 +247,8 @@ final class Desktop: NSObject {
     }
     @objc private func reload() { DispatchQueue.main.async { Workspace.shared.reload() } }
     private func render(_ config: WorkspaceConfiguration) {
+        infill.update(enabled: config.cornerInfill == true)
+        NowPlaying.shared.configure(config.clocks, launcher: launcherVisible)
         PowerLevels.shared.setVisible(config.clocks.contains { $0.kind == .batteries && $0.visible(launcher: launcherVisible) })
         if config.visibleMenu.isEmpty {
             if let status { NSStatusBar.system.removeStatusItem(status) }
@@ -256,7 +296,6 @@ final class Desktop: NSObject {
             panels[clock.id] = panel
             guard !panel.moving else { continue }
             let area = screen.visibleFrame
-            panel.hasShadow = clock.hasBackground
             panel.render(clock, area: area)
             if clock.visible(launcher: launcherVisible) {
                 panel.revealWindow()
