@@ -209,6 +209,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
     }
     func show(_ route: LauncherRoute = .search, preview: Bool = false, resume: Bool = false) {
         let start = CACurrentMediaTime()
+        let overlay = route == .dictation && Dictation.shared.compact
         let opening = !isVisible
         if opening {
             if let panel, panel.presentation.closing {
@@ -217,14 +218,14 @@ final class LauncherController: NSObject, NSWindowDelegate {
             }
             // Keep the search session across dismissals. Refresh a calculation
             // without removing its last answer (notably dates and live rates).
-            if calculator.hasContent || calculator.pending {
+            if !overlay && (calculator.hasContent || calculator.pending) {
                 calculator.update(model.calculatorQuery, force: true)
             }
             if let app = NSApp.delegate as? App, app.panel?.presented == true {
                 previousFocus.inherit(from: app.previousFocus)
                 actionTarget = previousFocus.applicationPID.map { WMTarget(pid: $0, windowID: nil) }
             } else {
-                actionTarget = WindowManager.shared.target()
+                actionTarget = overlay ? nil : WindowManager.shared.target()
                 previousFocus.capture(fallbackPID: WindowManager.shared.lastExternalPID)
             }
         }
@@ -232,12 +233,24 @@ final class LauncherController: NSObject, NSWindowDelegate {
         let beforePrepare = CACurrentMediaTime()
         prepare(preview: preview)
         let afterPrepare = CACurrentMediaTime()
-        ApplicationCatalog.shared.refresh()
-        model.open(route, resume: resume)
-        resize()
+        if !overlay { ApplicationCatalog.shared.refresh() }
+        // Position and lay out the pill before exposing the reused launcher
+        // window. Only the native opening transition runs for this handoff.
+        if overlay {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                model.open(route, resume: resume)
+                resize()
+                panel?.contentView?.layoutSubtreeIfNeeded()
+            }
+        } else {
+            model.open(route, resume: resume)
+            resize()
+        }
         let beforeOrder = CACurrentMediaTime()
         NSApp.activate(ignoringOtherApps: true)
-        if !preview { Desktop.shared.setLauncherVisible(!(route == .dictation && Dictation.shared.compact)) }
+        if !preview { Desktop.shared.setLauncherVisible(!overlay) }
         panel?.revealWindow(key: true, style: motion)
         syncGuides()
         let afterOrder = CACurrentMediaTime()
@@ -332,7 +345,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         panel.hasShadow = !overlay
         if overlay, let display = NSScreen.screens.first(where: { Desktop.displayID($0) == voiceDisplay }) ?? NSScreen.main {
             let frame = LauncherPlacement.voiceFrame(screen: display.frame, workArea: display.visibleFrame,
-                live: voice.showsLiveText, decoding: voice.phase == .decoding)
+                live: voice.showsLiveText)
             if abs(panel.frame.minY - frame.minY) > 1 || !panel.isVisible {
                 stopResizing()
                 panel.setFrame(frame, display: false)

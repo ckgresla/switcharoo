@@ -94,7 +94,10 @@ enum LauncherDiagnostics {
                     sample: "Let’s move the design review to Friday morning.")
                     .background(.white, in: RoundedRectangle(cornerRadius: 24)), width: 392, height: 116)
                 await component("transcribing", CompactVoice(voice: .shared, preview: true, working: true)
-                    .background(.white, in: Capsule()), width: 216, height: 40)
+                    .background(.white, in: Capsule()), width: LauncherPlacement.voicePill.width, height: LauncherPlacement.voicePill.height)
+                await component("processing-live", CompactVoice(voice: .shared, preview: true,
+                    sample: "Let’s move the design review to Friday morning.", working: true)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 24)), width: 392, height: 116)
                 let demoClock = ClockWidget(zone: ClockWidget.systemZone, label: "Music", kind: .music)
                 for dark in [false, true] {
                     let theme = dark ? "dark" : "light"

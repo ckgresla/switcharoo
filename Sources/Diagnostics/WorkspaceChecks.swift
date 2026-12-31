@@ -29,6 +29,21 @@ extension App {
         peaks.add(0.8, fraction: 0.2)
         peaks.add(1.2, fraction: 1)
         precondition(peaks.bins[20] == 0.8 && peaks.bins[50] == 0 && peaks.bins[99] == 1)
+        let width = MusicCard.openSize.width - 44
+        precondition(PlaybackWave.fraction(at: 0, width: width) == 0)
+        precondition(PlaybackWave.fraction(at: width, width: width) == 1)
+        precondition(PlaybackWave.fraction(at: width / 2, width: width) == 0.5)
+        for p in [0.0, 0.22, 0.5, 0.98, 1.0] {
+            let x = PlaybackWave.margin + (width - 2 * PlaybackWave.margin) * p
+            precondition(abs(PlaybackWave.fraction(at: x, width: width) - p) < 0.00001)
+        }
+        var wave = PlaybackWave(strength: 1, phase: 0.6, peaks: peaks.bins, progress: 0.5)
+        let positions = (0...100).map { Double($0) / 100 }
+        precondition(wave.offset(0.5) == 0)
+        precondition(positions.prefix(50).contains { abs(wave.offset($0)) > 0.2 })
+        precondition(positions.suffix(50).contains { abs(wave.offset($0)) > 0.2 })
+        wave.strength = 0
+        precondition(positions.allSatisfy { wave.offset($0) == 0 })
         for frame in [CGRect(x: -1920, y: 200, width: 1920, height: 1080), CGRect(x: 0, y: 0, width: 1512, height: 982)] {
             let corners = CornerInfill.corners(frame)
             precondition(corners.count == 4 && corners.allSatisfy { frame.contains($0) })

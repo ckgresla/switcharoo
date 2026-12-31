@@ -20,9 +20,10 @@ struct LauncherPosition: Codable, Equatable {
 enum LauncherPlacement {
     static let barSize = CGSize(width: 600, height: 72)
     // Handy overlay.rs and RecordingOverlay.css anchor the visible card to the work area.
-    static func voiceFrame(screen: CGRect, workArea: CGRect, live: Bool, decoding: Bool) -> CGRect {
-        let size = live && !decoding ? CGSize(width: 392, height: 116)
-            : CGSize(width: decoding ? 216 : 172, height: 40)
+    static let voicePill = CGSize(width: 172, height: 40)
+    static let voicePreview = CGSize(width: 392, height: 116)
+    static func voiceFrame(screen: CGRect, workArea: CGRect, live: Bool) -> CGRect {
+        let size = live ? voicePreview : voicePill
         let x = min(max(screen.midX - size.width / 2, workArea.minX), workArea.maxX - size.width)
         return CGRect(origin: CGPoint(x: x, y: workArea.minY + 15), size: size)
     }

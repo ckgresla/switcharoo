@@ -14,6 +14,61 @@ struct VoiceShortcutState {
     }
 }
 
+/// The decoder receives 16 kHz mono PCM. A fixed ring of 20 ms RMS readings
+/// keeps the visible two seconds independent of UI frame rate and tap size.
+struct SpeechEnvelope {
+    private static let window = 320
+    private static let count = 100
+    private var samples = Array(repeating: 0.0, count: count)
+    private var cursor = 0
+    private var energy = 0.0
+    private var reference = 1400.0
+    private var frames = 0
+    private var lastUpdate = Date.distantPast
+
+    mutating func append(_ pcm: UnsafePointer<Int16>, count: Int, now: Date = .now) {
+        for i in 0..<count {
+            let input = Double(pcm[i])
+            energy += input * input
+            frames += 1
+            if frames == Self.window {
+                let rms = sqrt(energy / Double(Self.window))
+                // Adapt to mic gain. A loud syllable raises the reference
+                // immediately, then it falls by about 4 dB per second.
+                reference = max(1400, rms, reference * 0.991)
+                let level = max(0, rms - 96) / (reference - 96)
+                samples[cursor] = pow(level, 2.4)
+                cursor = (cursor + 1) % Self.count
+                energy = 0
+                frames = 0
+            }
+        }
+        lastUpdate = now.addingTimeInterval(-Double(frames) / 16000)
+    }
+
+    func bars(count: Int, at time: Date) -> [Double] {
+        // A small delay lets adjacent buffers interpolate instead of jumping
+        // several columns with each microphone callback.
+        let shift = min(Double(Self.count + 2), max(0, time.timeIntervalSince(lastUpdate) * 50))
+        func sample(_ i: Int) -> Double {
+            guard (0..<Self.count).contains(i) else { return 0 }
+            return samples[(cursor + i) % Self.count]
+        }
+        return (0..<count).map { i in
+            let x = Double(i) * Double(Self.count - 6) / Double(max(count - 1, 1)) + shift
+            let left = Int(x)
+            let fraction = x - Double(left)
+            func filtered(_ j: Int) -> Double {
+                let smoothed = 0.24 * sample(j - 1) + 0.52 * sample(j) + 0.24 * sample(j + 1)
+                // The compact meter spans about three audio windows per bar.
+                guard count < Self.count / 2 else { return smoothed }
+                return max(smoothed, 0.50 * max(sample(j - 1), sample(j + 1)))
+            }
+            return filtered(left) * (1 - fraction) + filtered(left + 1) * fraction
+        }
+    }
+}
+
 /// Split near pauses. The PCM buffer is reused, and decoded chunks are released
 /// throughout a long recording. The serial decoder preserves speech order.
 final class VoiceSession {
@@ -26,7 +81,17 @@ final class VoiceSession {
     private var pending = Data()
     private var stopped = false
     private var cancelled = false
-    private var level = 0.0
+    private var envelope = SpeechEnvelope()
+    var meter: SpeechEnvelope {
+        lock.lock()
+        defer { lock.unlock() }
+        return envelope
+    }
+    var isStopped: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return stopped
+    }
     private var receivedSamples = false
     var captureReady: Bool {
         lock.lock()
@@ -56,11 +121,6 @@ final class VoiceSession {
         self.preview = preview
         self.decode = decode
     }
-    var amplitude: Double {
-        lock.lock()
-        defer { lock.unlock() }
-        return level
-    }
     func push(_ bytes: UnsafePointer<Int16>, count: Int) {
         guard count > 0 else { return }
         var peak = 0
@@ -69,7 +129,7 @@ final class VoiceSession {
         defer { lock.unlock() }
         guard !stopped else { return }
         receivedSamples = true
-        level = min(1, Double(peak) / 8500)
+        envelope.append(bytes, count: count)
         quietSamples = peak < 550 ? quietSamples + count : 0
         pending.append(UnsafeRawPointer(bytes).assumingMemoryBound(to: UInt8.self), count: count * 2)
         if pending.count >= 32_000 * 50 || (pending.count >= 32_000 * 25 && quietSamples >= 4000) {
