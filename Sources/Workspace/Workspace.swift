@@ -1,0 +1,259 @@
+import Combine
+import Foundation
+
+enum SearchSource: String, CaseIterable, Codable, Identifiable {
+    case applications, windows, layouts, calculator, links, tools, snippets, appearance
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .windows: return "Window commands"
+        case .layouts: return "Saved layouts"
+        case .links: return "Web addresses"
+        case .tools: return "Schedule, timers and dictation"
+        default: return rawValue.capitalized
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .applications: return "square.grid.2x2"
+        case .windows: return "rectangle.split.2x1"
+        case .layouts: return "rectangle.3.group"
+        case .calculator: return "function"
+        case .links: return "link"
+        case .tools: return "wrench.and.screwdriver"
+        case .snippets: return "text.quote"
+        case .appearance: return "circle.lefthalf.filled"
+        }
+    }
+}
+
+enum MenuCommand: String, Codable, CaseIterable, Identifiable {
+    case launcher, switcher, dictate, snippets, schedule, timers, windows, placements, shortcuts, retry, settings,
+        quit
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .launcher: return "Open Switcharoo"
+        case .switcher: return "Switch Windows"
+        case .windows: return "Window Management…"
+        case .placements: return "Placements and Layouts"
+        case .shortcuts: return "Toggle Window Shortcuts"
+        case .retry: return "Retry Shortcuts"
+        case .schedule: return "My Schedule"
+        case .settings: return "Settings…"
+        case .quit: return "Quit Switcharoo"
+        default: return rawValue.capitalized
+        }
+    }
+}
+
+enum WidgetKind: String, Codable, CaseIterable { case clock, date, text }
+enum CornerStyle: String, Codable, CaseIterable {
+    case rounded, soft, flat
+    var radius: CGFloat {
+        switch self {
+        case .rounded: return 25
+        case .soft: return 17
+        case .flat: return 11
+        }
+    }
+    var next: Self {
+        switch self {
+        case .rounded: return .soft
+        case .soft: return .flat
+        case .flat: return .rounded
+        }
+    }
+}
+struct ClockWidget: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var zone: String
+    var label: String
+    var x = 0.5
+    var y = 0.8
+    var display: UInt32 = 0
+    var kind: WidgetKind?
+    var background: Bool?
+    var alwaysVisible: Bool?
+    var hasBackground: Bool { background ?? true }
+    func visible(launcher: Bool) -> Bool { launcher || alwaysVisible == true }
+    func frame(in area: CGRect) -> CGRect {
+        LauncherPlacement.clamp(
+            CGRect(
+                x: area.minX + x * area.width - 102, y: area.minY + y * area.height - 39, width: 204, height: 78),
+            to: area)
+    }
+}
+
+struct WorkspaceConfiguration: Codable, Equatable {
+    var version = 1
+    var sources = SearchSource.allCases
+    var showTime = false
+    var corners: CornerStyle?
+    var position: LauncherPosition?
+    var clearOnDismiss: Bool?
+    var menu = MenuCommand.allCases
+    var clocks: [ClockWidget] = []
+    func validate() throws {
+        if let position, !(0...1).contains(position.centerX) || !(0...1).contains(position.top) {
+            throw WorkspaceError("Keep the launcher on the display.")
+        }
+        guard version == 1, Set(sources).count == sources.count, Set(menu).count == menu.count,
+            clocks.count <= 12, Set(clocks.map(\.id)).count == clocks.count
+        else {
+            throw WorkspaceError("Check the version, duplicate entries and 12-widget limit.")
+        }
+        for clock in clocks {
+            guard TimeZone(identifier: clock.zone) != nil, (1...36).contains(clock.label.count),
+                (0...1).contains(clock.x), (0...1).contains(clock.y)
+            else {
+                throw WorkspaceError("Use a valid time zone, a short label and coordinates from 0 to 1.")
+            }
+        }
+    }
+}
+
+struct Snippet: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var title = ""
+    var text = ""
+    var valid: Bool {
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && title.count <= 100
+            && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text.utf8.count <= 512_000
+    }
+}
+
+struct WorkspaceError: LocalizedError {
+    var errorDescription: String?
+    init(_ description: String) { errorDescription = description }
+}
+
+/// Keep prompt contents out of the agent-editable preferences document.
+/// A bad file is never overwritten by a preference change.
+final class Workspace: ObservableObject {
+    static let shared = Workspace(
+        directory: CommandLine.arguments.count == 1
+            || !CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") }) ? folder : nil)
+    static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("switcharoo", isDirectory: true)
+    let directory: URL?
+    @Published private(set) var config = WorkspaceConfiguration()
+    @Published private(set) var snippets: [Snippet] = []
+    @Published var issue = ""
+    private var lastData: [String: Data] = [:]
+    static let preferences = "workspace.json"
+    static let prompts = "snippets.json"
+    init(directory: URL?) {
+        self.directory = directory
+        reload()
+    }
+    static func read(_ url: URL) throws -> Data? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        let bytes = try file.read(upToCount: 8_000_001) ?? Data()
+        guard bytes.count <= 8_000_000 else { throw WorkspaceError("File exceeds 8 MB.") }
+        return bytes
+    }
+    static func decode(_ bytes: Data) throws -> WorkspaceConfiguration {
+        let value = try JSONDecoder().decode(WorkspaceConfiguration.self, from: bytes)
+        try value.validate()
+        return value
+    }
+    func reload() {
+        guard let directory else { return }
+        var problems: [String] = []
+        for name in [Self.preferences, Self.prompts] {
+            do {
+                let data = try Self.read(directory.appendingPathComponent(name))
+                if name == Self.preferences {
+                    let value = try data.map(Self.decode) ?? WorkspaceConfiguration()
+                    if config != value { config = value }
+                } else {
+                    let items = try data.map { try JSONDecoder().decode([Snippet].self, from: $0) } ?? []
+                    try validate(items)
+                    if snippets != items { snippets = items }
+                }
+                lastData[name] = data
+            } catch { problems.append(name + " · " + error.localizedDescription) }
+        }
+        issue = problems.joined(separator: "\n")
+    }
+    private func validate(_ items: [Snippet]) throws {
+        guard items.allSatisfy(\.valid), Set(items.map(\.id)).count == items.count else {
+            throw WorkspaceError(
+                "Each snippet needs a unique ID, a title up to 100 characters and text up to 512 KB.")
+        }
+    }
+    static func encode<T: Encodable>(_ value: T) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(value)
+    }
+    private func save<T: Encodable>(_ value: T, name: String) throws {
+        guard let directory else { return }
+        let data = try Self.encode(value)
+        guard data.count <= 8_000_000 else { throw WorkspaceError("File exceeds 8 MB.") }
+        let url = directory.appendingPathComponent(name)
+        try FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
+        guard try Self.read(url) == lastData[name] else {
+            throw WorkspaceError("File changed or could not be read. Reload before saving.")
+        }
+        try data.write(to: url, options: .atomic)
+        lastData[name] = data
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+    @discardableResult func edit(_ change: (inout WorkspaceConfiguration) -> Void) -> Bool {
+        var next = config
+        change(&next)
+        do {
+            try next.validate()
+            try save(next, name: Self.preferences)
+            config = next
+            issue = ""
+            return true
+        } catch {
+            issue = error.localizedDescription
+            return false
+        }
+    }
+    @discardableResult func update(_ item: Snippet, remove: Bool = false) -> Bool {
+        var items = snippets.filter { $0.id != item.id }
+        if !remove { items.insert(item, at: 0) }
+        do {
+            try validate(items)
+            try save(items, name: Self.prompts)
+            snippets = items
+            issue = ""
+            return true
+        } catch {
+            issue = error.localizedDescription
+            return false
+        }
+    }
+}
+
+enum PasteIntent {
+    static func isDocument(_ text: String) -> Bool {
+        text.utf8.count > 400 || text.contains(where: \.isNewline) || text.hasPrefix("# ")
+    }
+}
+
+extension Workspace {
+    @discardableResult func addWidget(
+        _ kind: WidgetKind, label: String = "", zone: String = TimeZone.current.identifier, display: UInt32 = 0
+    ) -> Bool {
+        let city =
+            zone.split(separator: "/").last.map { String($0).replacingOccurrences(of: "_", with: " ") } ?? "Local"
+        let name = label.isEmpty ? (kind == .clock ? city : kind == .date ? "Date" : "Note") : label
+        return edit { cfg in
+            let n = cfg.clocks.count
+            cfg.clocks.append(
+                ClockWidget(
+                    zone: zone, label: name, x: n < 6 ? 0.84 : 0.16,
+                    y: 0.85 - Double(n % 6) * 0.14, display: display, kind: kind))
+        }
+    }
+}

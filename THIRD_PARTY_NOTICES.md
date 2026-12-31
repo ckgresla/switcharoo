@@ -54,3 +54,14 @@ Math.js is retained for graph evaluation only.
 CSS color parsing and conversions use Culori 4.0.2 (MIT), from the official npm
 package published by https://github.com/Evercoder/culori. The npm SHA-512 integrity
 was verified before vendoring. Its license is bundled in Resources/CULORI-LICENSE.
+
+## Dictation
+
+The model catalog, model manager and Parakeet integration in lib/handy are
+adapted from [Handy v0.9.3](https://github.com/cjpais/Handy/tree/v0.9.3).
+The app includes its MIT notice in LICENSE-Handy. The vendored
+[transcribe-rs 0.3.8](https://crates.io/crates/transcribe-rs/0.3.8)
+subset includes its MIT notice in LICENSE-transcribe-rs. The Rust dependency
+lockfile records the remaining libraries, including the ONNX Runtime bindings.
+Model weights are downloaded separately, subject to their respective terms.
+See [vendor notes](lib/README.md) for provenance and supported models.

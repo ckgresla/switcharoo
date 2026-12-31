@@ -1,0 +1,73 @@
+import Foundation
+
+@main struct WorkspaceTests {
+    static func main() throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let store = Workspace(directory: temp)
+        let initial = store.config
+        precondition(
+            store.edit { cfg in
+                cfg.sources.removeAll { $0 == .calculator }
+                cfg.menu = [.settings, .launcher]
+                cfg.clocks = [ClockWidget(zone: "Europe/London", label: "London", x: 0.2, y: 0.9)]
+            })
+        let good = store.config
+        precondition(good != initial && Workspace(directory: temp).config == good)
+        precondition(!store.edit { $0.clocks[0].zone = "not-a-timezone" })
+        precondition(!store.edit { $0.clocks[0].x = -1 })
+        precondition(!store.edit { $0.menu.append(.settings) })
+        precondition(!store.edit { $0.version = 42 })
+        precondition(store.config == good)
+        var snippet = Snippet(title: "Brief", text: "Read this\n\nThen **summarize**.")
+        precondition(store.update(snippet))
+        snippet.text = "Revision"
+        precondition(store.update(snippet))
+        precondition(Workspace(directory: temp).snippets == [snippet])
+        let config = temp.appendingPathComponent(Workspace.preferences)
+        let bytes = try Data(contentsOf: config)
+        precondition(!String(decoding: bytes, as: UTF8.self).contains(snippet.text))
+        let bad = Data("bad JSON".utf8)
+        try bad.write(to: config)
+        store.reload()
+        precondition(store.config == good && !store.issue.isEmpty)
+        precondition(!store.edit { $0.showTime = false })
+        let preserved = try Data(contentsOf: config)
+        precondition(preserved == bad)
+        try bytes.write(to: config)
+        store.reload()
+        precondition(store.issue.isEmpty)
+        precondition(store.update(snippet, remove: true) && Workspace(directory: temp).snippets.isEmpty)
+        precondition(!store.update(Snippet()))
+        precondition(PasteIntent.isDocument("# Notes"))
+        precondition(PasteIntent.isDocument("Header\n\nBody"))
+        precondition(PasteIntent.isDocument(String(repeating: "x", count: 900)))
+        precondition(!PasteIntent.isDocument("100 km in miles"))
+        precondition(!initial.showTime && initial.position == nil)
+        precondition(CornerStyle.rounded.next.next.next == .rounded)
+        let area = CGRect(x: -1440, y: 42, width: 1440, height: 900)
+        let bar = LauncherPlacement.initialBar(on: area)
+        precondition(bar.size == CGSize(width: 600, height: 72))
+        let pos = LauncherPosition(frame: bar, screen: area, displayID: 4)
+        precondition(
+            store.edit {
+                $0.position = pos
+                $0.corners = .flat
+                $0.clearOnDismiss = false
+            })
+        precondition(store.addWidget(.text, label: "Check notes", display: 4))
+        precondition(store.addWidget(.date, display: 4))
+        precondition(
+            store.edit {
+                $0.clocks[1].background = false
+                $0.clocks[2].alwaysVisible = true
+            })
+        let saved = Workspace(directory: temp).config
+        precondition(saved.position?.frame(size: bar.size, on: area) == bar && saved.corners == .flat)
+        precondition(!saved.clocks[1].hasBackground && !saved.clocks[1].visible(launcher: false))
+        precondition(saved.clocks[1].visible(launcher: true) && saved.clocks[2].visible(launcher: false))
+        precondition(saved.clocks.allSatisfy { area.contains($0.frame(in: area)) })
+        precondition(!store.addWidget(.text, label: String(repeating: "x", count: 37)))
+        print("Workspace checks passed (persistence, corruption, snippet isolation, document routing)")
+    }
+}

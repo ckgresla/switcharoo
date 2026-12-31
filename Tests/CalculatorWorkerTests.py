@@ -43,6 +43,13 @@ try:
         ('lab(54.29% 80.82 69.88) in hex', '#ff0000'),
         ('lch(54.29% 106.84 40.85) in rgb', 'rgb(255, 0, 0)'),
         ('rgba(255, 0, 0, 0.5)', '#ff000080')]
+    mathematical += [
+        ('invert #12F999','#ed0666'),
+        ('tomato at 50%', '#ff634780'), ('contrast #fff on #12F999','1.4:1 Fail'),
+        ('mix 30% red and blue','#4d00b3'), ('lighten (complementary #12F999) by 10%', '#fa4490'),
+        ('#000 as cmyk', 'cmyk(0%, 0%, 0%, 100%)'), ('red of #ff0000','255')]
+    numeric = request(query='123456')['result']
+    assert numeric['raw'] == '123456' and numeric['kind'] == 'Calculation'; checks += 1
     durations = []
     for query, value in raycast_observed + mathematical:
         start = time.monotonic()
@@ -62,7 +69,7 @@ try:
         checks += 1
     for query in ['2+', '(2+2', '1 GB in']:
         assert request(query=query).get('incomplete'), query; checks += 1
-    for query in ['Dia', 'My Schedule', 'Timers', 'Figma 2']:
+    for query in ['red', 'Dia', 'My Schedule', 'Timers', 'Figma 2']:
         assert not request(query=query).get('result'), query; checks += 1
     for query in ['100 USD in GBP', '1 BTC in USD']:
         answer = request(query=query)

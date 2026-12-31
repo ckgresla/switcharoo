@@ -1,48 +1,30 @@
-<h1 align="center">Switcharoo</h1>
+# Switcharoo
 
-<p align="center">
-  <img src="Resources/AppIcon.png" width="112" height="112" alt="Switcharoo kangaroo logo">
-</p>
+A keyboard-first macOS launcher, window switcher and workspace. The input stays put as you type. Its icon tells you what Return will do.
 
-<p align="center">A tasteful replacement for cmd+tab &amp; cmd+space on macOS.<br>Native Swift, AppKit, and SwiftUI.</p>
+![Light and dark launcher states](assets/launcher-modes.png)
 
-<p align="center">
-  <img src="assets/switcharoo-demo.gif" width="700" alt="Switcharoo: compact launcher, Finder, calculator, window switching, schedule, and timers">
-</p>
+## Try it
 
-## Features
+- Open the launcher with **⌥⌘Space** or your saved shortcut. Type `now` to check the time, then press Return to copy it. Dismiss an unfinished search and reopen it to resume.
+- Press **⌘,** and type `layout`. Move the bar on the display preview and add clocks, dates or short notes. Each widget can appear with the launcher or stay on the desktop.
+- Paste Markdown and press Return to read it privately. Open it in its own window or save it as a snippet. Use **+** in Snippets to combine prompts.
+- Open **Settings · Voice** to select or download a local Parakeet model. **⌃⌥⌘D** starts dictation and a second press inserts it. Use the waveform to review text first.
+- Use **⌥Tab** to find a window and **⌘Tab** to cycle. Switcharoo combines on-screen windows, other Spaces and macOS Accessibility results.
 
-- **Switch windows:** Command-Tab quick switching; Option-Tab searchable windows. Minimize, hide, or quit from the keyboard.
-- **Launch apps and URLs:** app icons, learned rankings, optional pins, and contextual actions. URLs open in your default browser.
-- **Arrange windows:** 40 placements and actions, multiple displays, custom sizes, gaps, saved layouts, undo/redo, and editable shortcuts.
-- **Calculate:** natural-language math, units, bandwidth, dates, time zones, currency rates, CSS colors, and history. Enter copies the answer and closes the launcher. A graph workspace plots up to six functions.
-- **My Schedule:** upcoming calendar events, calendar colors, search, and meeting links.
-- **Timers:** multiple named timers, pause/resume, saved countdowns, and notifications.
-- **Make it yours:** compact/open modes, remembered placement, alignment guides and snapping, light/dark/system appearance, and Inter when installed.
+[Native walkthrough](assets/switcharoo-demo.gif) · [Corner options](assets/corners.png) · [Reference](docs/REFERENCE.md) · [Calculator coverage](CALCULATOR_PARITY.md)
 
+## Build and check
 
-## Shortcuts
-
-| Key | Action |
-| --- | --- |
-| ⌥⌘Space | Launcher (configurable) |
-| ⌘Tab / ⌥Tab | Quick switch / search windows |
-| ↑ ↓ / Enter / Escape | Select / open / cancel |
-| ⌘K | Contextual actions |
-| ⌘, | Settings |
-
-## Build
-
-macOS 14+, Swift command-line tools, and Accessibility permission. Calendar and notification access are requested when needed.
+Use macOS 14 or newer, a Swift toolchain with SwiftUI, Python 3 and stable Rust with rustfmt. A first build needs network access for the pinned SDK, Rust dependencies and ONNX Runtime.
 
 ```sh
-./setup-dev-cert.sh      # once; preserves Accessibility trust across builds
 ./fetch-calculator-sdk.sh
-./build.sh --install
+./scripts/check.sh
 ```
 
-For a build without installing, use `./build.sh --build-only`. Verify with `./test.sh` and `./test-calculator.sh` after building.
+The staged bundle is `.build/switcharoo.app`. The checks use hidden AppKit views. They do not install the app, download weights, record audio or send global keys. See [the test options](docs/REFERENCE.md#build-and-verify) before running interactive checks.
 
-The calculator uses proprietary SoulverCore: personal/private builds are permitted under its terms; distribution requires an appropriate vendor license. Switcharoo's source is MIT. See [third-party notices](THIRD_PARTY_NOTICES.md).
+To install locally, use `./setup-dev-cert.sh` once for a stable signing identity and `./build.sh --install`. Grant Accessibility for switching and controlling windows. Calendar, microphone and notification permissions are requested by the corresponding tools.
 
-[Usage and configuration](docs/REFERENCE.md) · [Calculator coverage and limits](CALCULATOR_PARITY.md)
+Switcharoo source is MIT. The proprietary SoulverCore SDK is fetched separately for personal builds. Obtain the appropriate license before distributing an app containing it. See [notices](THIRD_PARTY_NOTICES.md) and [voice dependencies](lib/README.md).

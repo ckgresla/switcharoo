@@ -36,7 +36,7 @@ import Foundation
         duplicate = defaults; duplicate[.launcher] = .init(keyCode:128,modifiers:256); rejected(duplicate,"key range")
         duplicate = defaults; duplicate[.settings] = .init(keyCode:8,modifiers:256); rejected(duplicate,"copy shortcut preserved")
         do { _ = try defaults.validated(windowShortcuts:[defaults[.launcher]]); fatalError("window command conflict") } catch { count += 1 }
-        check(defaults.reserved.count == 6,"forward and reverse reserved")
+        check(defaults.reserved.count == 7,"forward and reverse reserved")
         print("\(count) app shortcut checks passed")
     }
 }

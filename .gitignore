@@ -3,3 +3,4 @@ switcharoo.app/
 .DS_Store
 
 .build/
+/lib/handy/target/

@@ -1,0 +1,98 @@
+import AppKit
+
+extension App {
+    /// No hotkeys, clipboard writes, microphone access, or global preferences.
+    func workspaceChecks() {
+        let store = Workspace.shared
+        let model = LauncherModel()
+        precondition(store.directory == nil)
+        let app = LaunchableApplication(
+            name: "Demo", url: URL(fileURLWithPath: "/Demo.app"), bundleID: "test.demo")
+        let config = WMConfiguration()
+        func matches(_ query: String) -> [LauncherResult] {
+            model.query = query
+            return model.results(apps: [app], config: config)
+        }
+        precondition(matches("Demo").first?.id == "app:/Demo.app")
+        store.edit { $0.sources = [] }
+        precondition(matches("Demo").isEmpty)
+        precondition(matches("").map(\.id) == ["settings"])
+        precondition(matches("https://example.com").isEmpty)
+        precondition(matches("Settings").contains { $0.id == "settings" })
+        _ = matches("123+456")
+        precondition(model.calculatorQuery.isEmpty)
+        store.edit { $0.sources = SearchSource.allCases }
+        precondition(model.calculatorQuery == "123+456")
+        let calculator = CalculatorModel()
+        model.query = " now "
+        calculator.update(model.calculatorQuery)
+        precondition(calculator.canCopy && model.isNow && model.intent(answer: true) == .calculator)
+        precondition(model.searchHeight(calculator, count: 4) == 0)
+        model.navigate(.settings)
+        model.openSection("Voice")
+        model.settingsFilter = "model"
+        model.back()
+        precondition(model.settingsFilter.isEmpty && model.settingsSection == "Voice")
+        model.back()
+        precondition(model.settingsSection == "General" && model.route == .settings)
+        model.back()
+        precondition(model.route == .search && model.query == " now ")
+        precondition(
+            SettingsNavigation.step(0, by: -1, count: 4) == 3 && SettingsNavigation.step(3, by: 1, count: 4) == 0)
+        precondition(SettingsNavigation.matches("Open at login", filter: "LOG op"))
+        precondition(!SettingsNavigation.matches("Voice", filter: "Search"))
+        let link = matches("https://example.com")
+        precondition(link.first?.id == "open-url" && model.intent(answer: true) == .web)
+        precondition(model.searchHeight(calculator, count: 1) == 0 && model.calculatorQuery.isEmpty)
+        calculator.update("")
+        model.query = ""
+        model.showingCommands = false
+        precondition(model.intent(answer: false) == .search && model.searchHeight(calculator, count: 0) == 0)
+        let note = "# Findings\n\n- One\n- Two\n\n> Next steps\n\n~~~\na = b\n~~~"
+        model.stage(note)
+        precondition(model.query == "Findings" && model.intent(answer: true) == .document)
+        precondition(model.searchHeight(calculator, count: 1) == 0)
+        let result = model.results(apps: [app], config: config)
+        precondition(result.count == 1 && result.first?.id == "reader")
+        precondition(model.calculatorQuery.isEmpty && model.query != note)
+        model.choose(result[0])
+        precondition(model.route == .reader && model.query.isEmpty && model.document == note)
+        let blocks = ReadingBlock.parse(note)
+        precondition(blocks.count == 5)
+        guard case .heading(1) = blocks[0].kind, case .code = blocks[4].kind else {
+            fatalError("Bad Markdown blocks")
+        }
+        model.back()
+        precondition(model.document.isEmpty && store.snippets.isEmpty)
+        let item = Snippet(title: "Review checklist", text: note)
+        store.update(item)
+        precondition(matches("Review checklist").first?.id == "snippet:" + item.id.uuidString)
+        store.update(item, remove: true)
+        precondition(matches("Review checklist").isEmpty)
+        buildPanel()
+        let fixture = (1...31).map {
+            WindowRecord(windowID: UInt32($0), pid: 10, appName: "Example", title: "Row \($0)", icon: nil)
+        }
+        page(fixture, at: 0)
+        for i in 0..<31 {
+            precondition(rows[selected].windowID == UInt32(i + 1))
+            cycle(reverse: false)
+        }
+        precondition(rows[selected].windowID == 1)
+        cycle(reverse: true)
+        precondition(rows[selected].windowID == 31)
+        let catalog = (1...1000).map { SearchKey("Application \($0)", "tool") }
+        var elapsed: [Double] = []
+        for _ in 0..<30 {
+            let start = CACurrentMediaTime()
+            let ordinals = SearchKey.matches("app 82", in: catalog)
+            precondition(ordinals.contains(81))
+            elapsed.append((CACurrentMediaTime() - start) * 1000)
+        }
+        print("Workspace routes and switcher paging passed. 1,000-item search median \(elapsed.sorted()[15]) ms")
+        Task { @MainActor in
+            await self.offscreenSettingsChecks()
+            NSApp.terminate(nil)
+        }
+    }
+}
