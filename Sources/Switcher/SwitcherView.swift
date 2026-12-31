@@ -354,9 +354,9 @@ final class SwitcherView: NSView {
 }
 
 extension SwitcherView {
-    private static let magnifier = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
-    private static let lensSize = NSImage.SymbolConfiguration(pointSize: 21, weight: .regular)
-    private static let windowFallback = NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil)
+    private static let windowSymbol = NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil)
+    private static let headerSymbolSize = NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)
+
     private func drawWindowSearch() {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let ink = NSColor(white: dark ? 0.94 : 0.10, alpha: 1)
@@ -368,10 +368,10 @@ extension SwitcherView {
         let inset = max(0, radius - 0.5)
         NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: inset, yRadius: inset).stroke()
         let tint = NSImage.SymbolConfiguration(paletteColors: [ink])
-        if let lens = Self.magnifier?.withSymbolConfiguration(Self.lensSize.applying(tint)) {
-            let rect = CGRect(x: 34 - lens.size.width / 2, y: searchHeight / 2 - lens.size.height / 2,
-                              width: lens.size.width, height: lens.size.height)
-            lens.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.72, respectFlipped: true, hints: nil)
+        if let glyph = Self.windowSymbol?.withSymbolConfiguration(Self.headerSymbolSize.applying(tint)) {
+            let rect = CGRect(x: 34 - glyph.size.width / 2, y: searchHeight / 2 - glyph.size.height / 2,
+                              width: glyph.size.width, height: glyph.size.height)
+            glyph.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.72, respectFlipped: true, hints: nil)
         }
         if let message = emptyMessage {
             (message as NSString).draw(at: NSPoint(x: 24, y: searchHeight + 12),
@@ -394,7 +394,7 @@ extension SwitcherView {
                 ink.withAlphaComponent(alpha).setFill()
                 NSBezierPath(roundedRect: row.insetBy(dx: 0, dy: 1), xRadius: 11, yRadius: 11).fill()
             }
-            let symbol = item.icon ?? Self.windowFallback
+            let symbol = item.icon ?? Self.windowSymbol
             let icon = item.icon == nil || item.commandID != nil ? symbol?.withSymbolConfiguration(tint) : symbol
             icon?.draw(in: NSRect(x: 23, y: row.midY - 11, width: 22, height: 22), from: .zero,
                        operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
