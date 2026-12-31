@@ -21,7 +21,7 @@ final class AppShortcuts: ObservableObject {
         let saved = defaults.data(forKey: "app.shortcuts").flatMap {
             try? JSONDecoder().decode(AppShortcutConfiguration.self, from: $0)
         }
-        configuration = (try? saved?.validated()) ?? AppShortcutConfiguration()
+        configuration = (try? saved?.migrated().validated()) ?? AppShortcutConfiguration()
         tapConfiguration = configuration
     }
     func start() {

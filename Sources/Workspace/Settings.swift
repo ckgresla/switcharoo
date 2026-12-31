@@ -99,11 +99,15 @@ struct SwitcharooSettingsView: View {
                 items.append(
                     .init(
                         title: speech.name, symbol: "cpu",
-                        value: speech.installed ? "On this Mac" : "\(speech.size_mb) MB",
+                        value: speech.managed ? "In Switcharoo" : speech.installed ? "On this Mac" : "\(speech.size_mb) MB",
                         enabled: voice.choice == speech.id
                     ) {
                         if voice.phase == .idle && voice.download == nil { voice.choice = speech.id }
                     })
+            }
+            if let current = voice.model, current.installed, !current.managed {
+                items.append(.init(title: "Keep a copy in Switcharoo", symbol: "square.and.arrow.down",
+                    value: voice.download ?? "") { voice.fetch(keep: true) })
             }
             if let current = voice.model, !current.installed {
                 items.append(
@@ -113,12 +117,22 @@ struct SwitcharooSettingsView: View {
             }
             items.append(
                 .init(
-                    title: "Open dictation", symbol: "mic",
+                    title: "Voice Transcription", symbol: "mic",
                     value: WMRecorderButton.label(shortcuts.configuration[.dictation])
                 ) { model.navigate(.dictation) })
+            items.append(.init(title: "Save dictations on this Mac", symbol: "clock.arrow.circlepath",
+                enabled: config.saveDictations != false) {
+                workspace.edit { $0.saveDictations = $0.saveDictations == false }
+            })
             return items
         case "Advanced":
             return [
+                .init(title: "Show active timers in bar", symbol: "timer", enabled: config.showTimers == true) {
+                    workspace.edit { $0.showTimers = $0.showTimers != true }
+                },
+                .init(title: "Show voice button in bar", symbol: "waveform", enabled: config.showVoice != false) {
+                    workspace.edit { $0.showVoice = $0.showVoice == false }
+                },
                 .init(title: "Show time in bar", symbol: "clock", enabled: config.showTime) {
                     workspace.edit { $0.showTime.toggle() }
                 },
@@ -139,7 +153,7 @@ struct SwitcharooSettingsView: View {
                     appearance = modes[((modes.firstIndex(of: appearance) ?? 0) + 1) % modes.count]
                     appearance.save()
                 },
-                .init(title: "Motion", symbol: "water.waves", value: motion.rawValue.capitalized) {
+                .init(title: "Animations", symbol: "water.waves", value: motion.rawValue.capitalized) {
                     workspace.edit { $0.motion = motion.next }
                 },
                 .init(title: "Corners", symbol: "rectangle", value: "\(Int(workspace.currentRadius)) pt") {
@@ -191,7 +205,7 @@ struct SwitcharooSettingsView: View {
         guard model.settingsFilter.isEmpty, filtered.indices.contains(selected) else { return false }
         switch filtered[selected].title {
         case "Corners": workspace.setRadius(workspace.currentRadius + Double(delta))
-        case "Motion":
+        case "Animations":
             let choices = PanelMotion.allCases
             let i = choices.firstIndex(of: config.motion ?? .smooth) ?? 0
             workspace.edit { $0.motion = choices[SettingsNavigation.step(i, by: delta, count: choices.count)] }
@@ -244,7 +258,7 @@ struct SwitcharooSettingsView: View {
                 Spacer()
                 if section == "Menu bar" {
                     Text("⌥ ↩   Move down")
-                } else if items.indices.contains(selected), ["Corners", "Motion"].contains(items[selected].title) {
+                } else if items.indices.contains(selected), ["Corners", "Animations"].contains(items[selected].title) {
                     Text("← →   Adjust")
                 } else {
                     Text("↑ ↓   Move")
@@ -272,7 +286,7 @@ struct SwitcharooSettingsView: View {
                         .secondary)
                     Text(row.title).lineLimit(1)
                     Spacer()
-                    if !row.value.isEmpty, row.title != "Corners", row.title != "Motion",
+                    if !row.value.isEmpty, row.title != "Corners", row.title != "Animations",
                         recording == nil || row.shortcut != recording
                     {
                         Text(row.value).font(.system(size: 14)).foregroundStyle(.secondary)
@@ -313,7 +327,7 @@ struct SwitcharooSettingsView: View {
                     Text(row.value).monospacedDigit().font(.system(size: 13))
                 }
                 .menuStyle(.borderlessButton).frame(width: 66)
-            } else if row.title == "Motion" {
+            } else if row.title == "Animations" {
                 Menu {
                     ForEach(PanelMotion.allCases, id: \.self) { option in
                         Button(option.rawValue.capitalized) { workspace.edit { $0.motion = option } }
@@ -323,7 +337,7 @@ struct SwitcharooSettingsView: View {
                 }
                 .menuStyle(.borderlessButton).fixedSize()
             } else if let on = row.enabled {
-                if section == "Voice" {
+                if section == "Voice" && row.title != "Save dictations on this Mac" {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle").onTapGesture(perform: row.action)
                 } else {
                     Toggle("", isOn: Binding(get: { on }, set: { _ in row.action() })).toggleStyle(PanelToggle())

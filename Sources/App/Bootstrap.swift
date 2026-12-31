@@ -22,17 +22,34 @@ struct SwitcharooMain {
         }
         if CommandLine.arguments.contains("--voice-check") {
             do {
-                var input = Data()
-                while input.count <= 5_760_000,
-                    let chunk = try FileHandle.standardInput.read(upToCount: 64_000), !chunk.isEmpty
-                {
-                    input.append(chunk)
+                // Exercise the production chunker and history write with an
+                // isolated, disposable archive and caller-supplied mono PCM.
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at: folder) }
+                let archive = VoiceArchive(directory: folder)
+                let session = VoiceSession { audio in
+                    try JSONDecoder().decode(String.self, from: VoiceHelper.run(["--transcribe"], audio: audio))
                 }
-                guard input.count <= 5_760_000 && input.count.isMultiple(of: 2) else {
-                    throw WorkspaceError("Invalid PCM length")
+                var remainder = Data()
+                while let chunk = try FileHandle.standardInput.read(upToCount: 32_000), !chunk.isEmpty {
+                    remainder.append(chunk)
+                    let count = remainder.count / 2
+                    if count == 0 { continue }
+                    var samples = [Int16](repeating: 0, count: count)
+                    _ = samples.withUnsafeMutableBytes { remainder.copyBytes(to: $0) }
+                    samples.withUnsafeBufferPointer { session.push($0.baseAddress!, count: count) }
+                    remainder.removeFirst(count * 2)
                 }
-                let output = try VoiceHelper.run(["--transcribe"], audio: input)
-                FileHandle.standardOutput.write(output)
+                guard remainder.isEmpty else { throw WorkspaceError("Invalid PCM length") }
+                let done = DispatchSemaphore(value: 0)
+                session.finish(archive: archive) { output in
+                    precondition(!output.partial && !output.saveFailed)
+                    done.signal()
+                }
+                done.wait()
+                let entries = try VoiceArchive(directory: folder).recent()
+                guard entries.count == 1 else { throw WorkspaceError("Missing test dictation") }
+                FileHandle.standardOutput.write(try JSONEncoder().encode(entries[0].text))
             } catch {
                 print(error)
                 exit(1)

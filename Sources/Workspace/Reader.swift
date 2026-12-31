@@ -31,7 +31,7 @@ struct ReadingBlock: Identifiable {
             }
             result.append(Self(id: result.count, kind: kind, body: content))
         }
-        for line in source.components(separatedBy: "\n") {
+        for line in OrgReader.display(source).components(separatedBy: "\n") {
             let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
             if text.hasPrefix("\u{60}\u{60}\u{60}") || text.hasPrefix("~~~") {
                 if fenced {
@@ -118,9 +118,9 @@ struct ReaderPage: View {
         HStack {
             Button("Discard") { model.back() }
             Spacer()
-            Button("Copy Markdown") { TextDelivery.copy(model.document) }
+            Button("Copy raw text") { TextDelivery.copy(model.document) }
             Button("Save snippet") { model.editSnippet(model.document) }
-            Button("Open in window") {
+            Button("Open in new window") {
                 let source = model.document
                 model.back()
                 LauncherController.shared.dismiss()

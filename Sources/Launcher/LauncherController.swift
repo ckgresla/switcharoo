@@ -170,7 +170,8 @@ final class LauncherController: NSObject, NSWindowDelegate {
     func toggleDictation() {
         if isVisible && model.route == .dictation && Dictation.shared.phase == .recording {
             Dictation.shared.finish(insert: true)
-        } else {
+        } else if Dictation.shared.phase == .idle, Dictation.shared.download == nil {
+            Dictation.shared.compact = true
             show(.dictation)
             Dictation.shared.scan(start: true)
         }
@@ -290,7 +291,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         model.addingWidget = false
         model.actionItem = nil
         model.showingPinPicker = false
-        if model.route == .dictation { Dictation.shared.cancel() }
+        if model.route == .dictation { Dictation.shared.cancel(); Dictation.shared.compact = false }
         if model.route == .reader || model.staged { model.clearDocument() }
         calculator.suspendClock()
         finishDrag()
@@ -327,7 +328,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         switch model.route {
         case .search: preferred = barSize.height + model.searchHeight(calculator, count: count)
         case .settings: preferred = model.settingsHeight
-        case .dictation: preferred = 400
+        case .dictation: preferred = Dictation.shared.compact ? 72 : 400
         case .timers: preferred = 394
         case .snippets: preferred = 430
         default: preferred = 600
@@ -351,6 +352,10 @@ final class LauncherController: NSObject, NSWindowDelegate {
             if ![.settings, .dictation, .snippets, .timers].contains(model.route) {
                 frame.origin.x = anchor.midX - 350
                 frame.size.width = 700
+            }
+            if model.route == .dictation && Dictation.shared.compact {
+                frame.origin.x = anchor.midX - 167
+                frame.size.width = 334
             }
             frame = LauncherPlacement.clamp(frame, to: screen.visibleFrame)
         }

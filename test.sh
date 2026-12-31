@@ -20,3 +20,7 @@ swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" Sources/Wi
 
 swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" Sources/Launcher/LauncherPlacement.swift Sources/Workspace/Workspace.swift Tests/WorkspaceTests.swift -o .build/workspace-tests
 .build/workspace-tests
+swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" Sources/Dictation/VoiceArchive.swift Sources/Dictation/VoiceSession.swift Tests/VoiceArchiveTests.swift -o .build/voice-archive-tests
+.build/voice-archive-tests
+swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" Sources/Switcher/WindowEligibility.swift Tests/WindowEligibilityTests.swift -o .build/window-eligibility-tests
+.build/window-eligibility-tests

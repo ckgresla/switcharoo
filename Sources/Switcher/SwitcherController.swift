@@ -264,7 +264,6 @@ extension App {
         view.query = ""
         view.axTrusted = AXIsProcessTrusted()
         page(allRows, at: startReversed ? allRows.count - 1 : 1)
-        WindowIndex.shared.refresh()
         sizeAndPosition()
         view.needsDisplay = true
         let sourceApp = NSWorkspace.shared.frontmostApplication
@@ -305,6 +304,7 @@ extension App {
             return
         }
 
+        WindowIndex.shared.refresh()
         startLiveRefresh()
     }
 
@@ -327,9 +327,9 @@ extension App {
 
     private func refreshLiveTitles() {
         guard panel.isVisible, !view.query.hasPrefix(">") else { return }
-        WindowIndex.shared.refresh()
         // Freeze ordering for release-to-commit. A late reply must not retarget a tap.
         guard !quickMode else { return }
+        WindowIndex.shared.refresh()
         let previous = rows.indices.contains(selected) ? rows[selected] : nil
         allRows = sortDismissedToBottom(listWindows().filter { !terminatingPids.contains($0.pid) })
         let filtered = filterWindows(allRows, query: view.query)

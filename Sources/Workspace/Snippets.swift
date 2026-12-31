@@ -12,22 +12,16 @@ struct SnippetPage: View {
     private enum Field { case search, title, body }
     private var items: [Snippet] {
         workspace.snippets.filter {
-            (!model.snippetPicker || $0.id != model.draft.id)
-                && (filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter)
+            (filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter)
                     || $0.text.localizedCaseInsensitiveContains(filter))
         }
     }
     private var existing: Snippet? { workspace.snippets.first { $0.id == model.draft.id } }
     private var changed: Bool { (existing ?? Snippet(id: model.draft.id)) != model.draft }
-    private var editing: Bool { model.snippetEditor && !model.snippetPicker }
-    private var title: String { model.snippetPicker ? "Append a snippet" : "Snippets" }
+    private var editing: Bool { model.snippetEditor }
+    private var title: String { "Snippets" }
     private func select(_ item: Snippet) {
-        if model.snippetPicker {
-            model.appendSnippet(item)
-            filter = ""
-            finding = false
-            focus = .body
-        } else if item.id != model.draft.id && changed {
+        if item.id != model.draft.id && changed {
             discard = item
         } else {
             if item.id != model.draft.id { model.draft = item }
@@ -81,10 +75,8 @@ struct SnippetPage: View {
                             focus = .search
                         }
                     }.keyboardShortcut("f")
-                    if !model.snippetPicker {
-                        QuietIcon(name: "plus", title: "New snippet", prominent: true) { select(Snippet()) }
-                            .keyboardShortcut("n")
-                    }
+                    QuietIcon(name: "plus", title: "New snippet", prominent: true) { select(Snippet()) }
+                        .keyboardShortcut("n")
                 }
             }.padding(.leading, 16).padding(.trailing, 24).frame(height: 68)
             if editing {
@@ -121,7 +113,7 @@ struct SnippetPage: View {
     private var library: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 5) {
-                if changed && !model.snippetPicker && filter.isEmpty {
+                if changed && filter.isEmpty {
                     Button {
                         select(model.draft)
                     } label: {
@@ -141,20 +133,14 @@ struct SnippetPage: View {
                             }.frame(maxWidth: .infinity, alignment: .leading).frame(height: 72).contentShape(
                                 Rectangle())
                         }.buttonStyle(.plain)
-                        if model.snippetPicker {
-                            QuietIcon(name: "plus", title: "Append " + item.title) { select(item) }
-                        } else {
                             QuietIcon(
                                 name: copied == item.id ? "checkmark" : "doc.on.doc", title: "Copy " + item.title
-                            ) { copy(item) }
-                        }
-                    }.padding(.horizontal, 14).background(HoverWash())
+                        ) { copy(item) }
+                    }.padding(.leading, 14).padding(.trailing, 8).background(HoverWash())
                 }
                 if items.isEmpty {
                     VStack(spacing: 14) {
-                        if model.snippetPicker {
-                            Text("No other snippets to append").foregroundStyle(.secondary)
-                        } else if !filter.isEmpty {
+                        if !filter.isEmpty {
                             Text("No matches").foregroundStyle(.secondary)
                         } else {
                             Image(systemName: "text.quote").font(.system(size: 27, weight: .light))
@@ -180,12 +166,6 @@ struct SnippetPage: View {
                     .secondary)
             }
             HStack(spacing: 13) {
-                Button {
-                    model.snippetPicker = true
-                } label: {
-                    Label("Append", systemImage: "plus").font(.system(size: 14, weight: .medium))
-                }.buttonStyle(LauncherHoverStyle(horizontal: 6, vertical: 6)).keyboardShortcut(
-                    "a", modifiers: [.shift, .command])
                 Spacer()
                 Button(copied == model.draft.id ? "Copied" : "Copy") { copy(model.draft) }.disabled(
                     model.draft.text.isEmpty)

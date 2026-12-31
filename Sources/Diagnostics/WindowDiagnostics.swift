@@ -244,3 +244,25 @@ extension WindowDiagnostics {
         }
     }
 }
+
+extension WindowDiagnostics {
+    /// Read-only. No window titles, user identifiers, activation or desktop captures.
+    func measureIndex() {
+        WindowIndex.shared.refresh()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) {
+            var samples = [Double]()
+            var rows = [WindowRecord]()
+            for _ in 0..<41 {
+                let start = CACurrentMediaTime()
+                rows = listWindows()
+                samples.append(1000 * (CACurrentMediaTime() - start))
+            }
+            let first = samples.removeFirst()
+            samples.sort()
+            let emacs = rows.filter { $0.appName.lowercased().contains("emacs") }.count
+            print(String(format: "Window index ms first %.2f, median %.2f, p95 %.2f. Rows %d, Emacs %d, AX %d",
+                         first, samples[20], samples[37], rows.count, emacs, AXIsProcessTrusted() ? 1 : 0))
+            NSApp.terminate(nil)
+        }
+    }
+}

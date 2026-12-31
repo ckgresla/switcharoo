@@ -66,6 +66,9 @@ enum LauncherDiagnostics {
             }
             Workspace.shared.edit { $0.corners = .rounded }
             await capture("compact", 72)
+            Workspace.shared.edit { $0.showTimers = true }
+            await capture("active-timer", 72)
+            Workspace.shared.edit { $0.showTimers = false }
             model.query = "Finder"
             await capture("launcher", 180)
             model.query = "now"
@@ -159,6 +162,21 @@ enum LauncherDiagnostics {
             await capture("paste-dark", 72, dark: true)
             if let item = model.selectedVisibleResult { model.choose(item) }
             await capture("reader")
+            model.document = """
+                #+TITLE: Studio notes
+                * Before Friday
+                - [X] Choose the *cover* for the print edition
+                - [ ] Proof the captions in /both/ languages
+                ** Print run
+                Start with =120 copies= and check the [[https://example.com][layout]].
+                #+begin_quote
+                Leave the inside cover blank.
+                #+end_quote
+                #+begin_src swift
+                let copies = 120
+                #+end_src
+                """
+            await capture("org")
             let snippet = Snippet(
                 title: "Meeting recap",
                 text:
@@ -176,10 +194,8 @@ enum LauncherDiagnostics {
             await capture("snippets", 430)
             model.snippetEditor = true
             await capture("writing", 430)
-            model.snippetPicker = true
-            await capture("append", 430)
-            model.appendSnippet(style)
-            await capture("combined", 430)
+            model.draft.text += "\n\nKeep it under 150 words."
+            await capture("edited", 430)
             Workspace.shared.update(model.draft)
             await capture("saved", 430)
             Dictation.shared.scan()
@@ -187,6 +203,17 @@ enum LauncherDiagnostics {
             await capture("voice", 400)
             Dictation.shared.transcript = "The meeting starts at 9 tomorrow morning."
             await capture("transcript", 400)
+            let history = VoiceHistory.shared
+            history.items = ["The meeting starts at 9 tomorrow morning.", "Move the design review to Friday and send the agenda.", "Pick up the prints on the way home."].enumerated().map {
+                VoiceEntry(id: Int64($0.offset), date: Date().addingTimeInterval(-Double($0.offset) * 5400), text: $0.element)
+            }
+            history.show()
+            await capture("history", 400)
+            history.open(history.items[1])
+            history.draft += " Include the latest sketches."
+            await capture("edit-voice", 400)
+            history.visible = false
+            await component("recording", CompactVoice(voice: .shared, preview: true).background(.white, in: RoundedRectangle(cornerRadius: 25)), width: 334, height: 72)
             model.navigate(.schedule)
             await capture("schedule")
             model.navigate(.timers)
@@ -194,6 +221,7 @@ enum LauncherDiagnostics {
             await capture("timers", 394, dark: true)
             timers.creating = true
             timers.draftName = "Read"
+            await capture("new-timer-light", 394)
             await capture("new-timer", 394, dark: true)
             timers.draftDuration = "15:00"
             await capture("duration", 394, dark: true)

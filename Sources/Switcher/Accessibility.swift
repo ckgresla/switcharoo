@@ -37,50 +37,42 @@ func axApp(_ pid: pid_t) -> AXUIElement {
     return elem
 }
 
-/// One AX query for an app's windows, shared by every AX path in this file.
-/// Telling "AX told us nothing" apart from "AX told us there is nothing" is the
-/// whole game here — the first means fall back to what we knew last time, the
-/// second means the app really has no windows — so the result says which.
-struct AXWindowQuery {
-    /// nil when AX gave no usable answer: an error, a timeout, or the empty
-    /// list Chromium-backed apps return once their windows are on another
-    /// Space. Non-nil — *including empty* — means AX answered authoritatively.
-    var windows: [(element: AXUIElement, windowID: CGWindowID)]?
-    /// AX listed real windows we could not map to a CGWindowID, so we are blind
-    /// for this app even though it answered.
-    var hadUnresolvable = false
-    var error: AXError = .success
-}
-
-func axQueryWindows(_ pid: pid_t) -> AXWindowQuery {
-    guard let axGet = axGetWindow else { return AXWindowQuery(windows: nil) }
-    var raw: AnyObject?
-    let err = AXUIElementCopyAttributeValue(
-        axApp(pid), kAXWindowsAttribute as CFString, &raw)
-    guard err == .success, let elems = raw as? [AXUIElement], !elems.isEmpty else {
-        return AXWindowQuery(windows: nil, error: err)
+/// Fetch related attributes in one cross-process round trip. AX represents
+/// unsupported attributes as AXValue errors within an otherwise valid reply.
+func axValues(_ element: AXUIElement, _ keys: [String]) -> [String: AnyObject] {
+    var array: CFArray?
+    let result = AXUIElementCopyMultipleAttributeValues(element, keys as CFArray, [], &array)
+    var values = [String: AnyObject]()
+    if result == .success, let list = array as? [AnyObject], list.count == keys.count {
+        for (key, value) in zip(keys, list) {
+            if CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetType(value as! AXValue) == .axError { continue }
+            if !(value is NSNull) { values[key] = value }
+        }
+    } else if result == .notImplemented || result == .attributeUnsupported {
+        for key in keys {
+            var value: CFTypeRef?
+            if AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success { values[key] = value }
+        }
     }
-    var out: [(element: AXUIElement, windowID: CGWindowID)] = []
-    var unresolvable = false
-    for e in elems {
-        // Finder reports the *desktop* here as an AXScrollArea: not a window,
-        // and it has no CGWindowID. Match on role, not subrole — a browser
-        // window can legitimately be subrole AXDialog.
-        var roleRaw: AnyObject?
-        guard AXUIElementCopyAttributeValue(e, kAXRoleAttribute as CFString, &roleRaw) == .success,
-            (roleRaw as? String) == kAXWindowRole
-        else { continue }
-        var wid: CGWindowID = 0
-        if axGet(e, &wid) == .success { out.append((e, wid)) } else { unresolvable = true }
-    }
-    return AXWindowQuery(windows: out, hadUnresolvable: unresolvable, error: err)
+    return values
 }
-
-/// The AX element for one specific window, or nil if AX cannot see it.
-/// windowID 0 is the app-level sentinel and never matches a window.
+func axID(_ window: AXUIElement) -> CGWindowID? {
+    var id: CGWindowID = 0
+    guard axGetWindow?(window, &id) == .success, id != 0 else { return nil }
+    return id
+}
+func axWindows(_ pid: pid_t) -> [AXUIElement]? {
+    var raw: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(axApp(pid), kAXWindowsAttribute as CFString, &raw) == .success
+    else { return nil }
+    return raw as? [AXUIElement]
+}
 func axWindow(_ pid: pid_t, _ windowID: CGWindowID) -> AXUIElement? {
     guard windowID != 0 else { return nil }
-    return axQueryWindows(pid).windows?.first { $0.windowID == windowID }?.element
+    // Looking for a specific ID never needs to read every other window's role.
+    guard let match = axWindows(pid)?.first(where: { axID($0) == windowID }) else { return nil }
+    AXUIElementSetMessagingTimeout(match, 0.12)
+    return match
 }
 
 // MARK: - Raise a specific window ----------------------------------------------
@@ -132,7 +124,7 @@ func raise(_ w: WindowRecord) {
         axMatched = true
     }
     let axMs = (CACurrentMediaTime() - t0) * 1000
-    let zBefore = zorderSnapshot()
+    switcharooLog("raise: z before: \(zorderSnapshot())")
     // Activation is a *request* under macOS 14+ cooperative activation, and it
     // is refused unless we are still the active app. Caught in the wild:
     //   raise: Emacs wid=1540 axMatched=Y activate()=N  → targetIsFrontmost=N
@@ -165,10 +157,7 @@ func raise(_ w: WindowRecord) {
             axMs))
     // Both stacks, so a report of "the other window came up too" can be read
     // straight off the log instead of guessed at.
-    switcharooLog("raise: z before: \(zBefore)")
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-        switcharooLog("raise: z after : \(zorderSnapshot())")
-    }
+
     verifyRaise(w, generation: gen, attemptsLeft: 3)
 }
 

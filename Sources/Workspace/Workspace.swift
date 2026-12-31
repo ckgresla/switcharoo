@@ -115,6 +115,9 @@ struct WorkspaceConfiguration: Codable, Equatable {
     var version = 1
     var sources = SearchSource.allCases
     var showTime = false
+    var showTimers: Bool?
+    var showVoice: Bool?
+    var saveDictations: Bool?
     var corners: CornerStyle?
     var radius: Double?
     var motion: PanelMotion?
@@ -285,7 +288,7 @@ final class Workspace: ObservableObject {
 
 enum PasteIntent {
     static func isDocument(_ text: String) -> Bool {
-        text.utf8.count > 400 || text.contains(where: \.isNewline) || text.hasPrefix("# ")
+        text.utf8.count > 400 || text.contains(where: \.isNewline) || text.hasPrefix("# ") || text.hasPrefix("* ") || text.hasPrefix("#+")
     }
 }
 

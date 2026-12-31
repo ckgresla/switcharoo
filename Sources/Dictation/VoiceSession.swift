@@ -1,0 +1,81 @@
+import Foundation
+
+/// Split near pauses. The PCM buffer is reused, and decoded chunks are released
+/// throughout a long recording. The serial decoder preserves speech order.
+final class VoiceSession {
+    struct Output {
+        let text: String
+        let partial: Bool
+        let saveFailed: Bool
+    }
+    private let lock = NSLock()
+    private var pending = Data()
+    private var stopped = false
+    private var cancelled = false
+    private var level = 0.0
+    private let queue = DispatchQueue(label: "switcharoo.speech.chunks", qos: .userInitiated)
+    private let decode: (Data) throws -> String
+    private var words = [String]()
+    private var failed = false
+    private var quietSamples = 0
+    init(decode: @escaping (Data) throws -> String) { self.decode = decode }
+    var amplitude: Double {
+        lock.lock()
+        defer { lock.unlock() }
+        return level
+    }
+    func push(_ bytes: UnsafePointer<Int16>, count: Int) {
+        guard count > 0 else { return }
+        var peak = 0
+        for i in stride(from: 0, to: count, by: 4) { peak = max(peak, abs(Int(bytes[i]))) }
+        lock.lock()
+        defer { lock.unlock() }
+        guard !stopped else { return }
+        level = min(1, Double(peak) / 8500)
+        quietSamples = peak < 550 ? quietSamples + count : 0
+        pending.append(UnsafeRawPointer(bytes).assumingMemoryBound(to: UInt8.self), count: count * 2)
+        if pending.count >= 32_000 * 50 || (pending.count >= 32_000 * 25 && quietSamples >= 4000) {
+            flush()
+        }
+    }
+    private func flush() {
+        guard !pending.isEmpty else { return }
+        var bytes = pending
+        pending = Data()
+        quietSamples = 0
+        if bytes.count < 3200 { bytes.append(Data(count: 3200 - bytes.count)) }
+        let chunk = bytes
+        queue.async {
+            self.lock.lock()
+            let skip = self.cancelled
+            self.lock.unlock()
+            guard !skip else { return }
+            do {
+                let text = try self.decode(chunk).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !text.isEmpty { self.words.append(text) }
+            } catch { self.failed = true }
+        }
+    }
+    func cancel() {
+        lock.lock()
+        defer { lock.unlock() }
+        cancelled = true
+        stopped = true
+        pending = Data()
+    }
+    func finish(archive: VoiceArchive?, completion: @escaping (Output) -> Void) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !stopped else { return }
+        stopped = true
+        flush()
+        queue.async {
+            let text = self.words.joined(separator: " ")
+            var saveFailed = false
+            if !text.isEmpty, let archive {
+                do { try archive.record(text) } catch { saveFailed = true }
+            }
+            completion(Output(text: text, partial: self.failed, saveFailed: saveFailed))
+        }
+    }
+}

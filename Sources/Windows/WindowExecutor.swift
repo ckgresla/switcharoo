@@ -41,8 +41,11 @@ final class WMExecutor {
         return value
     }
     static func rect(_ element: AXUIElement) -> CGRect? {
-        guard let position = value(element, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID(),
-            let size = value(element, kAXSizeAttribute), CFGetTypeID(size) == AXValueGetTypeID()
+        rect(axValues(element, [kAXPositionAttribute, kAXSizeAttribute]))
+    }
+    private static func rect(_ values: [String: AnyObject]) -> CGRect? {
+        guard let position = values[kAXPositionAttribute], CFGetTypeID(position) == AXValueGetTypeID(),
+            let size = values[kAXSizeAttribute], CFGetTypeID(size) == AXValueGetTypeID()
         else { return nil }
         var p = CGPoint.zero
         var s = CGSize.zero
@@ -114,22 +117,25 @@ final class WMExecutor {
         guard AXIsProcessTrusted() else {
             return ("Allow Accessibility access in System Settings to move windows.", true)
         }
-        guard let window = window(target), Self.value(window, kAXRoleAttribute) as? String == kAXWindowRole,
-            Self.value(window, kAXSubroleAttribute) as? String != kAXSystemDialogSubrole
-        else { return ("No movable window in the selected app.", true) }
+        guard let window = window(target) else { return ("No movable window in the selected app.", true) }
         AXUIElementSetMessagingTimeout(window, 0.2)
+        let values = axValues(window, [kAXRoleAttribute, kAXSubroleAttribute, "AXFullScreen",
+            kAXPositionAttribute, kAXSizeAttribute])
+        guard values[kAXRoleAttribute] as? String == kAXWindowRole,
+            values[kAXSubroleAttribute] as? String != kAXSystemDialogSubrole
+        else { return ("No movable window in the selected app.", true) }
         if command.operation == .fullscreen {
-            let full = Self.value(window, "AXFullScreen") as? Bool ?? false
+            let full = values["AXFullScreen"] as? Bool ?? false
             let result = AXUIElementSetAttributeValue(
                 window, "AXFullScreen" as CFString, full ? kCFBooleanFalse : kCFBooleanTrue)
             return result == .success
                 ? (full ? "Left fullscreen" : "Entered fullscreen", false)
                 : ("This window does not support fullscreen.", true)
         }
-        guard Self.value(window, "AXFullScreen") as? Bool != true else {
+        guard values["AXFullScreen"] as? Bool != true else {
             return ("Leave fullscreen before resizing this window.", true)
         }
-        guard let before = Self.rect(window), let source = WMGeometry.screen(for: before, screens: screens) else {
+        guard let before = Self.rect(values), let source = WMGeometry.screen(for: before, screens: screens) else {
             return ("Could not read this window's bounds or display.", true)
         }
         var positionable = DarwinBoolean(false)
@@ -192,10 +198,10 @@ final class WMExecutor {
                 before.size, desired: desired, anchor: p.anchor, screen: destination.visible)
             desired.size = before.size
         }
-        let setResult = apply(
+        let (setResult, accepted) = apply(
             window, desired: desired, anchor: p.anchor, screen: destination.visible,
             resize: canResize && before.size != desired.size, crossingDisplay: source.id != destination.id)
-        guard let after = Self.rect(window) else {
+        guard let after = accepted ?? Self.rect(window) else {
             return ("The app stopped responding while moving its window.", true)
         }
         let changed = !WMGeometry.near(before, after, tolerance: 0.5)
@@ -236,7 +242,7 @@ final class WMExecutor {
     private func apply(
         _ window: AXUIElement, desired: CGRect, anchor: WMAnchor, screen: CGRect, resize: Bool,
         crossingDisplay: Bool
-    ) -> AXError {
+    ) -> (AXError, CGRect?) {
         func size() -> AXError {
             guard resize else { return .success }
             var s = desired.size
@@ -251,16 +257,18 @@ final class WMExecutor {
         var result = size()
         let moved = position(desired.origin)
         if moved != .success { result = moved }
-        if resize {
+        var measured = Self.rect(window)
+        if resize, crossingDisplay || measured?.size != desired.size {
             let sized = size()
             if sized != .success { result = sized }
+            measured = Self.rect(window)
         }
-        if let accepted = Self.rect(window), !WMGeometry.near(accepted, desired) {
+        if let accepted = measured, !WMGeometry.near(accepted, desired) {
             let aligned = WMGeometry.alignAcceptedSize(
                 accepted.size, desired: desired, anchor: anchor, screen: screen)
-            if hypot(accepted.minX - aligned.x, accepted.minY - aligned.y) > 1 { _ = position(aligned) }
+            if hypot(accepted.minX - aligned.x, accepted.minY - aligned.y) > 1 { _ = position(aligned); measured = nil }
         }
-        return result
+        return (result, measured)
     }
 
     func capture(

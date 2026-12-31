@@ -60,21 +60,23 @@ final class CountdownModel: NSObject, ObservableObject, UNUserNotificationCenter
         }
     }
     @discardableResult func add(name: String, minutes: Double) -> Bool {
-        guard let id = collection.add(name: name, seconds: minutes * 60, now: Date()) else {
+        let instant = preview ? now : Date()
+        guard let id = collection.add(name: name, seconds: minutes * 60, now: instant) else {
             message = timers.count >= 64 ? "64-timer limit reached." : "Duration: 1 second–24 hours."
             return false
         }
         // Bring a new timer into view even when the list already scrolls.
         collection.timers.move(fromOffsets: IndexSet(integer: collection.timers.count - 1), toOffset: 0)
-        now = Date()
+        now = instant
         message = ""
         persist()
         schedule(id, requestPermission: true)
         return true
     }
     func pause(_ id: UUID) {
-        collection.update(id) { $0.state.pause(now: Date()) }
-        now = Date()
+        let instant = preview ? now : Date()
+        collection.update(id) { $0.state.pause(now: instant) }
+        now = instant
         persist()
         cancel(id)
     }
@@ -255,36 +257,54 @@ struct CountdownView: View {
             .tint(ToolStyle.accent(scheme)).animation(motion.animation, value: composing)
             .onExitCommand(perform: back)
     }
+    private func step(_ delta: Int) {
+        let seconds = Int(TimerDuration.seconds(model.draftDuration) ?? 0)
+        model.draftDuration = TimerDuration.display(Double(min(86400, max(1, seconds + delta))))
+    }
     private var composer: some View {
         let seconds = TimerDuration.seconds(model.draftDuration)
-        return VStack(spacing: 19) {
-            Spacer(minLength: 0)
-            TextField("Name your timer", text: $model.draftName).textFieldStyle(.plain)
-                .font(.system(size: 17, weight: .medium)).multilineTextAlignment(.center).onSubmit(add)
-            TextField("00:00", text: $model.draftDuration).textFieldStyle(.plain).multilineTextAlignment(.center)
-                .font(.system(size: 55, weight: .regular)).monospacedDigit().focused($durationFocus)
-                .accessibilityLabel("Duration in minutes, minutes and seconds, or hours, minutes and seconds")
-                .onSubmit(add)
-            HStack(spacing: 9) {
-                ForEach([1, 5, 15, 25, 45, 60], id: \.self) { value in
+        return VStack(alignment: .leading, spacing: 0) {
+            Spacer(minLength: 6)
+            HStack(spacing: 12) {
+                TextField("00:00", text: $model.draftDuration).textFieldStyle(.plain)
+                    .font(.system(size: 52, weight: .regular, design: .rounded)).monospacedDigit()
+                    .focused($durationFocus)
+                    .accessibilityLabel("Duration in minutes, minutes and seconds, or hours, minutes and seconds")
+                    .onSubmit(add)
+                QuietIcon(name: "minus", title: "Subtract one minute") { step(-60) }.disabled(seconds == 1)
+                QuietIcon(name: "plus", title: "Add one minute") { step(60) }.disabled(seconds == 86400)
+            }
+            HStack(spacing: 8) {
+                ForEach([1, 5, 10, 15, 25, 45, 60], id: \.self) { minutes in
+                    let selected = seconds == Double(minutes * 60)
                     Button {
-                        model.draftDuration = TimerDuration.display(Double(value * 60))
+                        model.draftDuration = TimerDuration.display(Double(minutes * 60))
                     } label: {
-                        Text("\(value)m").font(.system(size: 14, weight: .medium)).frame(width: 54, height: 33)
-                            .background(.primary.opacity(seconds == Double(value * 60) ? 0.10 : 0), in: Capsule())
-                    }.buttonStyle(LauncherHoverStyle(radius: 16))
+                        Text(minutes == 60 ? "1h" : "\(minutes)m").font(.system(size: 14, weight: .medium))
+                            .frame(maxWidth: .infinity).frame(height: 34)
+                            .foregroundStyle(selected ? Color.primary : .secondary)
+                            .background(.primary.opacity(selected ? 0.095 : 0), in: Capsule())
+                    }.buttonStyle(LauncherHoverStyle(radius: 17))
                 }
+            }.padding(.top, 16)
+            Spacer(minLength: 12)
+            HStack(spacing: 10) {
+                Image(systemName: "tag").foregroundStyle(.secondary)
+                TextField("Timer name", text: $model.draftName).textFieldStyle(.plain)
+                    .font(.system(size: 16)).onSubmit(add)
+                Button(action: add) {
+                    HStack(spacing: 9) {
+                        Text("Start").font(.system(size: 15, weight: .medium))
+                        Image(systemName: "return").font(.system(size: 12)).opacity(0.68)
+                    }.padding(.horizontal, 20).frame(height: 40)
+                        .foregroundStyle(ToolStyle.background(scheme)).background(ToolStyle.accent(scheme), in: Capsule())
+                }.buttonStyle(.plain).keyboardShortcut(.defaultAction).disabled(seconds == nil)
+                    .opacity(seconds == nil ? 0.45 : 1)
             }
             if seconds == nil {
-                Text("Use 1 second to 24 hours, for example 05:30.").font(.caption).foregroundStyle(.secondary)
+                Text("Enter minutes or mm:ss, up to 24 hours.").font(.caption).foregroundStyle(.secondary)
             }
-            Button(action: add) {
-                Label("Start timer", systemImage: "play.fill").font(.system(size: 15, weight: .medium))
-                    .frame(width: 155, height: 42).foregroundStyle(ToolStyle.background(scheme))
-                    .background(ToolStyle.accent(scheme), in: Capsule())
-            }.buttonStyle(.plain).disabled(seconds == nil).opacity(seconds == nil ? 0.45 : 1)
-            Spacer(minLength: 14)
-        }.padding(.horizontal, 28).padding(.bottom, 12).onAppear { durationFocus = true }
+        }.padding(.horizontal, 32).padding(.bottom, 28)
     }
     private func add() {
         guard let seconds = TimerDuration.seconds(model.draftDuration) else { return }
@@ -368,5 +388,22 @@ private struct CountdownRow: View {
         guard renaming else { return }
         renaming = false
         model.rename(timer.id, title)
+    }
+}
+
+struct ActiveTimerButton: View {
+    @ObservedObject var model: CountdownModel
+    let action: () -> Void
+    var body: some View {
+        let running = model.timers.compactMap(\.state.deadline)
+        if let first = running.min() {
+            Button(action: action) {
+                HStack(spacing: 5) {
+                    Image(systemName: "timer")
+                    Text(TimerDuration.display(first.timeIntervalSince(model.now))).monospacedDigit()
+                    if running.count > 1 { Text("+\(running.count - 1)").foregroundStyle(.secondary) }
+                }.font(.system(size: 13, weight: .medium)).fixedSize()
+            }.buttonStyle(LauncherHoverStyle(horizontal: 6, vertical: 5)).help("Open timers")
+        }
     }
 }

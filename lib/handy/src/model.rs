@@ -26,6 +26,8 @@ pub struct ModelInfo {
     recommended: bool,
     #[serde(default)]
     installed: bool,
+    #[serde(default)]
+    managed: bool,
     #[serde(skip)]
     path: Option<PathBuf>,
 }
@@ -68,7 +70,7 @@ impl ModelManager {
             .and_then(|f| serde_json::from_reader::<_, Store>(f.take(4_000_000)).ok())
             .map(|store| store.settings.selected_model);
         let mut available = catalog.models;
-        let roots = [extra, Some(handy.join("models")), Some(models_dir.clone())];
+        let roots = [extra, Some(models_dir.clone()), Some(handy.join("models"))];
         for item in &mut available {
             item.path = roots
                 .iter()
@@ -76,6 +78,7 @@ impl ModelManager {
                 .map(|p| p.join(&item.filename))
                 .find(|p| Self::complete(p));
             item.installed = item.path.is_some();
+            item.managed = item.path.as_ref() == Some(&models_dir.join(&item.filename));
         }
         Self {
             available,
@@ -84,15 +87,14 @@ impl ModelManager {
         }
     }
 
+    const FILES: [&'static str; 4] = [
+        "encoder-model.int8.onnx",
+        "decoder_joint-model.int8.onnx",
+        "nemo128.onnx",
+        "vocab.txt",
+    ];
     fn complete(dir: &Path) -> bool {
-        [
-            "encoder-model.int8.onnx",
-            "decoder_joint-model.int8.onnx",
-            "nemo128.onnx",
-            "vocab.txt",
-        ]
-        .iter()
-        .all(|name| {
+        Self::FILES.iter().all(|name| {
             dir.join(name)
                 .metadata()
                 .is_ok_and(|m| m.is_file() && m.len() > 0)
@@ -156,6 +158,37 @@ impl ModelManager {
         ensure!(!model_path.exists(), "Model folder is already occupied");
         fs::rename(source, model_path)?;
         fs::remove_file(partial)?;
+        Ok(())
+    }
+
+    // Copy only inference files. No settings, recordings or history.
+    pub fn keep_model(&self, id: &str) -> Result<()> {
+        let model = self.selected(id).context("Unknown speech model")?;
+        let source = self.path(id)?;
+        let target = self.models_dir.join(&model.filename);
+        if Self::complete(&target) {
+            return Ok(());
+        }
+        fs::create_dir_all(&self.models_dir)?;
+        let lock = File::create(self.models_dir.join(".download.lock"))?;
+        fs2::FileExt::try_lock_exclusive(&lock).context("Another model operation is active")?;
+        ensure!(!target.exists(), "Model folder is already occupied");
+        let stage = tempfile::Builder::new()
+            .prefix(".copying-")
+            .tempdir_in(&self.models_dir)?;
+        let copy = stage.path().join("model");
+        fs::create_dir(&copy)?;
+        for name in Self::FILES {
+            let from = source.join(name);
+            let to = copy.join(name);
+            fs::copy(&from, &to)?;
+            ensure!(
+                Self::compute_sha256(&from)? == Self::compute_sha256(&to)?,
+                "Incomplete model copy"
+            );
+        }
+        ensure!(Self::complete(&copy), "Missing speech model files");
+        fs::rename(copy, target)?;
         Ok(())
     }
 
@@ -260,6 +293,14 @@ mod tests {
         manager.download_model("auto")?;
         assert!(!manager.models_dir.exists());
         assert!(manager.path("auto")?.starts_with(&old));
+        manager.keep_model("auto")?;
+        assert!(ModelManager::complete(manager.path("auto")?));
+        let after = empty(root.path());
+        assert!(after.selected("auto").unwrap().managed);
+        fs::rename(&old, root.path().join("disconnected"))?;
+        assert!(empty(root.path())
+            .path(&selected.id)?
+            .starts_with(&manager.models_dir));
         Ok(())
     }
     #[test]

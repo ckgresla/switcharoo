@@ -33,9 +33,15 @@ struct CalculatorResponse: Codable {
 // Parent requests have a deadline; an expensive expression only loses this worker.
 enum CalculatorWorker {
     static func run() {
+        // Frameworks sometimes print diagnostics to stdout. Keep these out
+        // of the line-delimited reply stream so they cannot desync requests.
+        let fd = dup(STDOUT_FILENO)
+        guard fd >= 0, dup2(STDERR_FILENO, STDOUT_FILENO) >= 0 else { return }
+        let channel = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        func respond(_ json: String) { channel.write(Data((json + "\n").utf8)) }
         let soulver = SoulverCalculator()
         guard let context = JSContext() else { return }
-        for file in ["math-14.8.1", "calculator-core", "calculator-native", "culori-4.0.2", "calculator-color"] {
+        for file in ["math-14.8.1", "calculator-core", "calculator-native", "calculator-phrases", "culori-4.0.2", "calculator-color"] {
             guard let url = Bundle.main.url(forResource: file, withExtension: "js"),
                 let source = try? String(contentsOf: url, encoding: .utf8)
             else { return }
@@ -44,41 +50,52 @@ enum CalculatorWorker {
         }
         guard let handler = context.objectForKeyedSubscript("switcharooNativeCalculate"), !handler.isUndefined
         else { return }
-        print("{\"ready\":true}")
-        fflush(stdout)
+        respond("{\"ready\":true}")
+
         while let line = readLine() {
             guard line.utf8.count <= 8192 else {
-                print("{\"error\":\"Expression is too long\"}")
-                fflush(stdout)
+                respond("{\"error\":\"Expression is too long\"}")
+
                 continue
             }
             if let data = line.data(using: .utf8),
-                let request = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                var request = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                 request["mode"] as? String != "graph"
             {
                 if let query = request["query"] as? String, query.count <= 400,
                     let color = context.objectForKeyedSubscript("switcharooColor")?.call(withArguments: [query]),
                     !color.isNull, !color.isUndefined, let json = color.toString()
                 {
-                    print(json)
-                    fflush(stdout)
+                    respond(json)
+
                     continue
                 }
+                context.exception = nil
+                if let query = request["query"] as? String, query.count <= 400,
+                    let bridge = context.objectForKeyedSubscript("switcharooPhrase"),
+                    let data = bridge.call(withArguments: [query, request["locale"] as? String ?? Locale.current.identifier]),
+                    !data.isNull, !data.isUndefined, let message = data.toString(),
+                    let payload = try? JSONSerialization.jsonObject(with: Data(message.utf8)) as? [String: Any]
+                {
+                    if let rewritten = payload["query"] as? String { request["query"] = rewritten }
+                    else { respond(message); continue }
+                }
+                context.exception = nil
                 let reply = soulver.evaluate(request)
                 if let encoded = try? JSONEncoder().encode(reply),
                     let json = String(data: encoded, encoding: .utf8)
                 {
-                    print(json)
+                    respond(json)
                 } else {
-                    print("{}")
+                    respond("{}")
                 }
-                fflush(stdout)
+
                 continue
             }
             context.exception = nil
             let response = handler.call(withArguments: [line])?.toString()
-            print(context.exception == nil ? response ?? "{}" : "{\"error\":\"Check expression\"}")
-            fflush(stdout)
+            respond(context.exception == nil ? response ?? "{}" : "{\"error\":\"Check expression\"}")
+
         }
     }
 }

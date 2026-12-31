@@ -20,12 +20,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
             return Ok(());
         }
+        "--keep" => {
+            manager.keep_model(&id)?;
+            return Ok(());
+        }
         "--fetch" => {
             manager.download_model(&id)?;
             return Ok(());
         }
         "--transcribe" => {}
-        _ => return Err("Use --models, --fetch or --transcribe with an optional model ID".into()),
+        _ => {
+            return Err(
+                "Use --models, --keep, --fetch or --transcribe with an optional model ID".into(),
+            )
+        }
     }
     let path = manager.path(&id)?;
     let mut engine = ParakeetModel::load(std::path::Path::new(&path), &Quantization::Int8)?;

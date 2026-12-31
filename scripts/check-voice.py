@@ -1,5 +1,6 @@
 """Exercise local Parakeet twice with synthetic speech, without microphone access."""
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -26,3 +27,14 @@ with tempfile.TemporaryDirectory() as directory:
     via_app = subprocess.check_output([app, "--voice-check"], input=samples, timeout=45)
     assert json.loads(via_app) == lines[0]
     print("Swift to bundled voice helper passed")
+
+    if os.environ.get("LONG_VOICE_TEST") == "1":
+        # Quiet intervals let the same pause detector as the microphone split the stream.
+        block = samples + bytes(32_000 * 2)
+        duration = 208
+        repeats = (duration * 32_000) // len(block)
+        speech = (block * (repeats + 1))[:duration * 32_000]
+        recovered = json.loads(subprocess.check_output([app, "--voice-check"], input=speech, timeout=125))
+        matches = recovered.lower().count("tomorrow morning")
+        assert matches >= 0.85 * repeats, (matches, repeats)
+        print(f"{duration}s dictation saved and reopened with {matches} matching phrases")

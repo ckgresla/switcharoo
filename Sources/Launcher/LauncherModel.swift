@@ -15,7 +15,7 @@ enum LauncherRoute: Equatable {
         case .calculator: return "Calculator"
         case .reader: return "Reader"
         case .snippets: return "Snippets"
-        case .dictation: return "Dictation"
+        case .dictation: return "Voice Transcription"
         }
     }
     var tool: SwitcharooTool? { self == .schedule ? .schedule : self == .timers ? .timer : nil }
@@ -50,8 +50,9 @@ final class LauncherModel: ObservableObject {
     var settingsHeight: CGFloat {
         switch settingsSection {
         case "Layout": return LauncherPlacement.barSize.height
-        case "Voice", "Shortcuts": return 330
-        case "Advanced": return 278
+        case "Voice": return 404
+        case "Shortcuts": return 330
+        case "Advanced": return 366
         case "Search": return 460
         default: return 628
         }
@@ -59,7 +60,6 @@ final class LauncherModel: ObservableObject {
     var editingLayout: Bool { route == .settings && settingsSection == "Layout" }
     @Published var addingWidget = false
     @Published var snippetEditor = false
-    @Published var snippetPicker = false
     func openSection(_ name: String) {
         settingsFilter = ""
         addingWidget = false
@@ -69,11 +69,6 @@ final class LauncherModel: ObservableObject {
     }
     @Published var draft = Snippet()
     @Published var staged = false
-    func appendSnippet(_ item: Snippet) {
-        guard item.id != draft.id else { return }
-        draft.text += (draft.text.isEmpty ? "" : "\n\n") + item.text
-        snippetPicker = false
-    }
     func editSnippet(_ text: String) {
         draft = Snippet(title: String(text.split(whereSeparator: \.isNewline).first?.prefix(55) ?? ""), text: text)
         snippetEditor = true
@@ -87,7 +82,7 @@ final class LauncherModel: ObservableObject {
         document = text
         staged = true
         let title = text.prefix(120).split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
-        query = String(title.drop(while: { $0 == "#" || $0.isWhitespace }).prefix(72))
+        query = String((title.lowercased().hasPrefix("#+title:") ? String(title.dropFirst(8)) : title).drop(while: { $0 == "#" || $0 == "*" || $0.isWhitespace }).prefix(72))
         if query.isEmpty { query = "Pasted document" }
         selectedID = "reader"
         LauncherController.shared.calculator.update("")
@@ -118,7 +113,7 @@ final class LauncherModel: ObservableObject {
     }
     var isNow: Bool {
         !staged && Workspace.shared.config.sources.contains(.calculator)
-            && query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "now"
+            && ["now", "time"].contains(query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
     }
     func hasInlineResult(_ calculator: CalculatorModel) -> Bool {
         switch intent(answer: calculator.hasContent) {
@@ -322,8 +317,8 @@ final class LauncherModel: ObservableObject {
                 id: "snippets", title: "Snippets", detail: "Writing", symbol: "text.quote",
                 keywords: "prompts saved text template", action: .route(.snippets)),
             .init(
-                id: "dictation", title: "Dictation", detail: "Voice", symbol: "waveform",
-                keywords: "handy transcribe microphone speech dictate", action: .route(.dictation)),
+                id: "dictation", title: "Voice Transcription", detail: "Voice", symbol: "waveform",
+                keywords: "dictation transcribe microphone speech dictate history", action: .route(.dictation)),
             .init(
                 id: "calculator", title: "Calculator", detail: "Math", symbol: "function",
                 keywords: "calculate math graph units conversion", action: .route(.calculator)),
@@ -353,7 +348,6 @@ final class LauncherModel: ObservableObject {
             settingsFilter = ""
         }
         if route != .settings { addingWidget = false }
-        if route != .snippets { snippetPicker = false }
         if self.route == .reader && route != .reader { clearDocument() }
         if self.route == .dictation && route != .dictation { Dictation.shared.cancel() }
         if self.route != route { self.route = route }
@@ -362,12 +356,15 @@ final class LauncherModel: ObservableObject {
         didChangeRoute?()
     }
     func back() {
+        if route == .dictation {
+            if Dictation.shared.compact {
+                LauncherController.shared.dismiss(restoreFocus: true)
+                return
+            }
+            if VoiceHistory.shared.visible { VoiceHistory.shared.back(); return }
+        }
         if editingLayout {
             if addingWidget { addingWidget = false } else { navigate(.search) }
-            return
-        }
-        if route == .snippets && snippetPicker {
-            snippetPicker = false
             return
         }
         if route == .snippets && snippetEditor {

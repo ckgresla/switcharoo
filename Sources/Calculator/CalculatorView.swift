@@ -117,7 +117,13 @@ final class CalculatorGraphModel: ObservableObject {
             update()
         }
     }
-    @Published var a = 1.0 { didSet { update() } }
+    @Published var parameters: [String: Double] = [:] { didSet { update() } }
+    var variables: [String] {
+        let names = expressions.filter(\.enabled).flatMap { expression in
+            expression.text.split(whereSeparator: { !$0.isLetter }).map(String.init)
+        }
+        return Set(names.filter { $0.count == 1 && "abcdfghijklmnopqrstuvwz".contains($0) }).sorted()
+    }
     @Published private(set) var curves: [CalculatorCurve] = []
     @Published private(set) var error: String?
     @Published var center = CGPoint.zero
@@ -136,7 +142,9 @@ final class CalculatorGraphModel: ObservableObject {
             guard let self, current == self.generation else { return }
             self.evaluation = CalculatorEngine.shared.evaluate([
                 "mode": "graph", "expressions": self.expressions.map { $0.enabled ? $0.text : "" },
-                "xmin": self.xmin, "xmax": self.xmax, "a": self.a,
+                "xmin": self.xmin, "xmax": self.xmax, "a": self.parameters["a"] ?? 1,
+                "ymin": self.center.y - self.span.height/2, "ymax": self.center.y + self.span.height/2,
+                "parameters": Dictionary(uniqueKeysWithValues: self.variables.map { ($0, self.parameters[$0] ?? 1) }),
             ]) { [weak self] response in
                 guard let self, current == self.generation else { return }
                 self.curves = response.curves ?? []
@@ -230,12 +238,20 @@ struct CalculatorWorkspaceView: View {
                     }
                     .buttonStyle(LauncherHoverStyle()).font(SwitcharooTypography.ui(size: 12)).padding(12)
                     .disabled(graph.expressions.count >= 6)
-                    HStack {
-                        Text("a")
-                        Spacer()
-                        Text(graph.a, format: .number.precision(.fractionLength(1)))
-                    }.font(SwitcharooTypography.ui(size: 12)).padding(.horizontal, 12)
-                    Slider(value: $graph.a, in: -5...5, step: 0.1).accessibilityLabel("Parameter a").padding(12)
+                    if !graph.variables.isEmpty {
+                        ScrollView {
+                            ForEach(graph.variables, id: \.self) { key in
+                                HStack {
+                                    Text(key)
+                                    Slider(value: Binding(get: { graph.parameters[key] ?? 1 },
+                                        set: { graph.parameters[key] = $0 }), in: -10...10, step: 0.1)
+                                        .accessibilityLabel("Parameter " + key)
+                                    Text(graph.parameters[key] ?? 1, format: .number.precision(.fractionLength(1)))
+                                        .monospacedDigit().frame(width: 42, alignment: .trailing)
+                                }.font(.system(size: 12)).padding(.horizontal, 12)
+                            }
+                        }.frame(height: CGFloat(min(3, graph.variables.count)) * 34)
+                    }
                 }.frame(width: 198)
                 Divider()
                 CalculatorPlot(model: graph)

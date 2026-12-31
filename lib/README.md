@@ -8,8 +8,10 @@ Regenerate the catalog from a checkout containing the pinned commit with `python
 
 ## Discovery and downloads
 
-The Rust helper resolves the current user's data directory. It checks `HANDY_MODELS_DIR` when set, Handy's models directory derived from its bundle identifier, then Switcharoo's models directory. Automatic selection prefers a complete installed model, then Handy's saved preference among applicable models, then the recommended entry. Switcharoo never writes into Handy's directory.
+The Rust helper resolves the current user's data directory. It checks `HANDY_MODELS_DIR` when set, Switcharoo's own models directory, then Handy's models directory derived from its bundle identifier. Automatic selection prefers a complete installed model, then Handy's saved preference among applicable models, then the recommended entry. Switcharoo never writes into Handy's directory.
+
+Use **Keep a copy in Switcharoo** to copy an existing model. The helper stages the four inference files, compares the SHA-256 digest of each copy against its source and promotes the directory atomically. No transcription data is read from Handy.
 
 Download is explicit. The helper resumes a partial archive if the server confirms the requested range, checks the catalog digest, unpacks into a temporary directory and verifies the required files before renaming. Already installed models are checked for file presence and size. The original archive checksum cannot be applied to an extracted folder.
 
-Swift sends length-prefixed 16 kHz mono signed PCM to the bundled worker over stdin. The worker returns one JSON string per utterance. The app starts a separate process per recording so model memory is released on exit. No remote speech API is enabled. No weights are bundled.
+Swift sends length-prefixed 16 kHz mono signed PCM to the bundled worker over stdin. The worker returns one JSON string per chunk. The app starts a separate process per audio chunk so model memory is released on exit. No remote speech API is enabled. No weights are bundled.

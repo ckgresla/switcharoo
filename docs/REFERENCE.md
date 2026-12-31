@@ -15,7 +15,7 @@ The default shortcut is ⌥⌘Space. Existing shortcuts are preserved. To use �
 | ⌘Tab | Cycle and release Command to switch |
 | Shift with either switcher | Reverse direction |
 | ⇧⌘D | Begin dictation for review |
-| ⌃⌥⌘D | Start dictation or finish and insert |
+| ⌥Space | Start dictation or finish and insert |
 | Esc | Clear a Settings filter, go back one page, or dismiss the launcher |
 
 The default bar is 600 × 72 points with a blinking caret and a waveform button. The leading symbol changes with the input. Enter copies an answer, opens an HTTP(S) URL in the default browser, or opens a staged document. Bare domains use HTTPS. Dismissing the launcher preserves an unfinished query by default. Submitting clears it. Temporary documents are discarded on dismissal.
@@ -26,7 +26,7 @@ Use **Settings · General** to change appearance, motion, corners, login behavio
 
 Drag the top or bottom margin of the bar to position it. Hold Option at release to bypass snapping. Choose **Settings · Layout** or right-click the magnifier and choose **Edit layout**. The launcher stays open while you arrange it. Drag the grip on the left to move it, including across displays. Pull the lower-right grip diagonally inward for rounder corners or outward for flatter ones. Use **Add widget** (⌘N) to place a clock, date or note and drag it into position. Right-click a widget to change its background or visibility or remove it. Positions and corners save when you release the mouse. Return or Esc leaves Layout.
 
-In **Settings · General**, drag the Corners slider to preview a radius from 0 to 36 points. With an empty filter, use ↑ and ↓ to select Motion or Corners and ← and → to adjust the value. The number menu offers three preset shapes. Smooth is the default. Instant skips animation, Fade changes opacity, Glide adds vertical movement and Haze briefly softens content. macOS Reduce Motion overrides the stored preference.
+In **Settings · General**, drag the Corners slider to preview a radius from 0 to 36 points. With an empty filter, use ↑ and ↓ to select Animations or Corners and ← and → to adjust the value. The number menu offers three preset shapes. Smooth is the default. Instant skips animation, Fade changes opacity, Glide adds vertical movement and Haze briefly softens content. macOS Reduce Motion overrides the stored preference.
 
 Search results can grow upward near a screen edge. The input returns to its saved position when leaving a tall page.
 
@@ -41,17 +41,25 @@ bin=.build/switcharoo.app/Contents/MacOS/switcharoo
 "$bin" --reload-workspace
 ```
 
+`showTimers` and `showTime` default to false. `showVoice` and `saveDictations` default to true. These keys contain preferences only.
+
 `sources` and `menu` are arrays of unique IDs. The order in `menu` is the display order. An empty menu hides the status icon. `corners` accepts `rounded`, `soft` or `flat`. An optional numeric `radius` from 0 to 36 overrides the preset. The optional `motion` accepts `instant`, `fade`, `smooth`, `glide` or `haze`. The optional `position` stores `displayID`, `centerX` and `top`. The `clocks` array accepts a UUID `id`, a time zone `zone`, `label`, normalized center coordinates `x` and `y` measured from the bottom left, a numeric `display`, and optional `kind` (clock, date or text), `background` and `alwaysVisible`. Short notes are plaintext in this file. Secrets do not belong here.
 
 ## Reader and Snippets
 
-Paste multiline text, a Markdown heading or more than 400 UTF-8 bytes. Reader accepts up to 2 MB and supports headings, lists, task markers, quotes, fenced code and inline formatting. Return opens Reader, ⌘O opens a detachable native window. Copy Markdown preserves the source. Documents stay in memory unless you save a snippet.
+Paste multiline text, a Markdown or Org heading, or more than 400 UTF-8 bytes. Org display supports titles, outlines, tasks, common inline styles, links, quotes and source blocks. It never runs code or expands includes. Reader accepts up to 2 MB and supports headings, lists, task markers, quotes, fenced code and inline formatting. Return opens Reader, ⌘O opens a detachable native window. **Copy raw text** preserves the source. Documents stay in memory unless you save a snippet.
 
-Snippets are stored separately as plaintext in `snippets.json`. Use ⌘F to search the library, ⌘N to start a draft, **Append** to add a second snippet and ⌘S to save. Esc returns to the library, where **Continue draft** reopens unsaved edits. Choosing a snippet from launcher results copies it. Insert uses the clipboard and checks the previous app's process ID, Accessibility permission and clipboard change count before sending Paste.
+Snippets are stored separately as plaintext in `snippets.json`. Use ⌘F to search the library, ⌘N to start a draft, and ⌘S to save. Esc returns to the library, where **Continue draft** reopens unsaved edits. Choosing a snippet from launcher results copies it. Insert uses the clipboard and checks the previous app's process ID, Accessibility permission and clipboard change count before sending Paste.
 
 ## Voice
 
-**Settings · Voice** lists available Parakeet models. Automatic uses existing Handy weights when available. Downloads require an explicit action. Audio stays in memory for up to three minutes. Review, copy, insert or save the transcript. Switching away during recording cancels the session. [Model discovery and provenance](../lib/README.md) describes supported versions.
+**⌥Space** starts recording in a small system-wide panel. Press it again or click the checkmark to copy and request Paste in the previous app. Esc cancels. Paste needs Accessibility and the original app to regain focus. If another app owns the shortcut, release it there or change **Settings · Shortcuts · Voice Transcription**. Your saved binding takes precedence.
+
+Open **Voice Transcription** in the launcher to record for review. Use the history icon (⇧⌘H) to search recent text, copy a row, open and edit an entry, save with ⌘S, or delete it. Esc steps back to your current draft. History records each finished utterance before delivery, even when the previous app does not accept Paste. A combined review draft is separate from individual recordings.
+
+Switcharoo saves text and timestamps by default in a local SQLite file, `~/Library/Application Support/switcharoo/Voice/history.sqlite3`. The file is owner-only and unencrypted. Entries remain until deleted. **Settings · Voice · Save dictations on this Mac** controls future saves. Turning it off leaves existing entries available. Switcharoo does not import Handy transcripts or store audio files. The microphone feeds a serial worker in chunks, preferring pauses after 25 seconds and cutting at about 50 seconds. There is no total duration limit. Continuous speech at the boundary can split a word. A partial result is held for review.
+
+**Settings · Voice** selects or downloads Parakeet V2 or V3. **On this Mac** indicates an external model. To become independent of Handy's data directory, choose **Keep a copy in Switcharoo**, wait for **In Switcharoo**, then verify a dictation. The original model and Handy history remain untouched. See [model discovery](../lib/README.md).
 
 ## Window management
 
@@ -60,6 +68,8 @@ Snippets are stored separately as plaintext in `snippets.json`. Use ⌘F to sear
 Settings support shortcut recording, custom point or percentage sizes and offsets, nine anchors, display targeting, desktop/tile gaps, repeated-half cycling, aliases, import/export, and saved layouts. Capture records visible windows; restore matches windows in running apps by title with an ordinal fallback. Closed windows and unavailable apps are reported; they are not launched. A disconnected saved display falls back to the current display.
 
 Settings are stored in `~/Library/Application Support/switcharoo/window-management.json`, with the preceding saved version in `.json.previous`. Invalid settings remain on disk and disable global window shortcuts until repaired. For shortcut conflicts, disable matching bindings in other apps and choose **Retry Shortcuts**. Window commands remain accessible when global shortcuts are paused.
+
+The switcher takes one WindowServer snapshot, separates visible and other-Space windows and combines them with background Accessibility results. Standard windows and fullscreen documents remain eligible. Known panels, helpers and unconfirmed transparent or tiny surfaces are filtered. A fullscreen ID may remain available for up to ten minutes after a missing AX reply. A running app can be an activation fallback when macOS withholds its window list. Run `.build/switcharoo.app/Contents/MacOS/switcharoo --index-benchmark` to time read-only enumeration without changing focus.
 
 The external-window executor uses a bounded serial queue, AX timeouts, readback, and per-window undo/redo history. Switcharoo's own tool windows use AppKit on the main thread. Window switching remains independent of calendar loading and timer updates.
 
@@ -72,6 +82,8 @@ See [calculator coverage](../CALCULATOR_PARITY.md) for examples, actions, tests 
 ## Utility windows
 
 **My Schedule** displays events from calendars configured in macOS. Connect calendars in the window to grant access. Choose a day, search events, filter calendars, expand details, copy details, or open recognized meeting links. This version reads events; event creation and editing remain in Calendar. No permission prompt appears merely from starting Switcharoo.
+
+Enable **Settings · Advanced · Show active timers in bar** to show the soonest remaining time and the number of other running timers. Click the indicator for the complete list. The same page controls the clock and voice button.
 
 **Timers** opens a list with the newest timer first. Press ⌘N or click **+** to create a timer. Type minutes or `mm:ss` or `hh:mm:ss` and press Return. The ring pauses or resumes a timer. The menu beside the time offers Rename, Restart and Delete. The app supports presets, custom durations from one second to 24 hours, pause/resume, persisted deadlines, and local notifications. Sleep does not slow the countdown. Notifications require macOS permission; when disabled, Switcharoo plays a sound at completion while it is running. Up to 64 independent named timers can run together. Each has separate pause/resume, restart, deletion, and notification state. System notification delivery may be affected by Focus settings.
 
@@ -95,10 +107,11 @@ Native tool windows share `ToolWindowHost`; new utilities can register a SwiftUI
 ./fetch-calculator-sdk.sh
 ./scripts/check.sh
 VOICE_TEST=1 ./scripts/check.sh
+LONG_VOICE_TEST=1 VOICE_TEST=1 ./scripts/check.sh
 ./scripts/build-walkthrough.sh
 ```
 
-The check script runs Rust tests and Swift checks, stages and verifies a signed app, tests the calculator worker and checks the workspace and Settings with hidden native views. An AppKit session is required. The voice option needs an installed model and uses synthetic speech. To exercise a fresh model download in a temporary folder, run `cargo test --manifest-path lib/handy/Cargo.toml --release --locked fresh_install -- --ignored`.
+The check script runs Rust tests and Swift checks, stages and verifies a signed app, tests the calculator worker and checks the workspace and Settings with hidden native views. An AppKit session is required. The voice option needs an installed model and uses synthetic speech. The long test also checks that 208 seconds of speech survive chunking and a read from a temporary history database. To exercise a fresh model download in a temporary folder, run `cargo test --manifest-path lib/handy/Cargo.toml --release --locked fresh_install -- --ignored`.
 
 The walkthrough script uses the staged bundle and offscreen sample panels. It generates `assets/switcharoo-demo.mp4` with scripted cursor movements and transitions, then verifies frame timing and keyframe spacing. It needs access to the macOS H.264 encoder. For local development only, `DESKTOP_TESTS=1 ./scripts/check.sh` additionally takes focus, opens a temporary fullscreen Space and moves disposable fixture windows. It requires Accessibility. Do not run it while the desktop is in use.
 

@@ -60,7 +60,7 @@ func asset(_ name: String) -> NSImage {
     if let image = cache[name] { return image }
     let path = "/tmp/switcharoo-readme-" + name + ".png"
     guard let image = NSImage(contentsOfFile: path) else { fatalError("Missing " + path) }
-    let w: CGFloat = ["clock", "date"].contains(name) ? 204 : name == "picker" ? 316 : name == "reader" ? 700 : 600
+    let w: CGFloat = ["clock", "date"].contains(name) ? 204 : name == "picker" ? 316 : ["reader","org"].contains(name) ? 700 : name == "recording" ? 334 : 600
     image.size = CGSize(width: w, height: round(w * image.size.height / image.size.width))
     cache[name] = image
     return image
@@ -202,7 +202,7 @@ show("web", "Open a link   ·   ↩", 1.35, frames: 4)
 show("calculator", "Convert a transfer rate", 1.6)
 show("compact", "Settings   ·   ⌘ ,", 0.55)
 show("settings", "Settings   ·   ⌘ ,", 1.5)
-label = "Motion   ·   ←   →"
+label = "Animations   ·   ←   →"
 for style in ["glide", "haze", "instant", "fade", "smooth"] {
     name = "motion-" + style
     hold(0.54)
@@ -270,16 +270,21 @@ show("bar-round", "Done   ·   ↩", 1.6, at: placed, frames: 5)
 clock = nil
 show("paste", "Paste Markdown   ·   ⌘ V", 1.35)
 show("reader", "Read in place   ·   ↩", 2.2)
+show("org", "Read Org notes   ·   Copy raw text", 2.35)
 show("snippets", "Snippets", 1.2)
 click(115, 96)
 show("writing", "Open a saved prompt", 1.4)
-click(72, 392)
-show("append", "Choose a second snippet", 1.1)
-click(554, 104)
-show("combined", "Combine the two prompts", 1.45)
-show("saved", "Save changes   ·   ⌘ S", 0.85, frames: 3)
-show("voice", "Local dictation   ·   Parakeet", 1.4)
-show("transcript", "Review before inserting", 1.45)
+show("edited", "Edit the prompt", 1.1, frames: 3)
+click(535, 34)
+show("saved", "Save changes   ·   ⌘ S", 1, frames: 3)
+show("recording", "Dictate from any app   ·   ⌥ Space", 1.65)
+show("voice", "Voice Transcription", 1.45)
+show("transcript", "Review before inserting", 1.25)
+click(558, 34)
+show("history", "History   ·   ⇧ ⌘ H", 1.85)
+click(123, 212)
+show("edit-voice", "Edit a saved dictation   ·   ⌘ S", 1.8)
+show("active-timer", "Active timers   ·   Settings  ›  Advanced", 1.65)
 show("now-dark", "Time at a glance   ·   Dark appearance", 1.45, night: true)
 show("timers", "Timers", 0.9, night: true)
 name = "tick"
@@ -287,9 +292,9 @@ click(56, 115)
 show("paused", "Pause one timer", 1.12, night: true, frames: 3)
 click(559, 34)
 show("new-timer", "New timer   ·   ⌘ N", 0.95, night: true)
-click(270, 258)
+click(300, 236)
 show("duration", "Choose a duration", 0.68, night: true, frames: 3)
-click(300, 313)
+click(517, 346)
 show("started", "Start timer   ·   ↩", 1.85, night: true)
 show("settings-dark", "Settings   ·   ⌘ ,", 1.35, night: true)
 show("rounded-dark", "Back to the launcher   ·   esc", 1.38, night: true)

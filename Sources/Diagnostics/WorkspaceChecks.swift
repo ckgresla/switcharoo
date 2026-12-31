@@ -65,6 +65,11 @@ extension App {
         precondition(model.calculatorQuery.isEmpty && model.query != note)
         model.choose(result[0])
         precondition(model.route == .reader && model.query.isEmpty && model.document == note)
+        let org = ReadingBlock.parse("#+TITLE: Notes\n* TODO Review\n- [X] A task\n#+begin_src swift\n* raw\n#+end_src")
+        precondition(org.count == 4)
+        guard case .heading(1) = org[0].kind, case .heading(2) = org[1].kind, case .code = org[3].kind
+        else { fatalError("Bad Org blocks") }
+        precondition(String(org[3].body.characters) == "* raw")
         let blocks = ReadingBlock.parse(note)
         precondition(blocks.count == 5)
         guard case .heading(1) = blocks[0].kind, case .code = blocks[4].kind else {
@@ -76,9 +81,7 @@ extension App {
         store.update(item)
         precondition(matches("Review checklist").first?.id == "snippet:" + item.id.uuidString)
         model.editSnippet("First")
-        model.snippetPicker = true
-        model.appendSnippet(item)
-        precondition(model.snippetEditor && !model.snippetPicker && model.draft.text == "First\n\n" + note)
+        precondition(model.snippetEditor && model.draft.text == "First")
         model.back()
         precondition(!model.snippetEditor && model.route == .snippets)
         model.back()

@@ -162,7 +162,10 @@ struct RadiusTrack: View {
                             grip
                             ? (origin ?? 0) - (drag.translation.width + drag.translation.height) / 2
                             : (drag.location.x - 8) * 36 / width
-                        workspace.previewRadius = WorkspaceConfiguration.roundedRadius(value)
+                        let radius = WorkspaceConfiguration.roundedRadius(value)
+                        if radius != workspace.previewRadius {
+                            withAnimation(PanelMotion.current.feedback) { workspace.previewRadius = radius }
+                        }
                     }.onEnded { _ in
                         workspace.setRadius(workspace.currentRadius)
                         origin = nil

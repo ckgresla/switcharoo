@@ -8,12 +8,12 @@ enum AppShortcutID: String, CaseIterable {
         case .search: return "Window Search"
         case .quick: return "Quick Switcher"
         case .settings: return "Settings"
-        case .dictation: return "Dictation"
+        case .dictation: return "Voice Transcription"
         }
     }
     var defaultShortcut: WMShortcut {
         switch self {
-        case .dictation: return .init(keyCode: 2, modifiers: 6400)
+        case .dictation: return .init(keyCode: 49, modifiers: 2048)
         case .launcher: return .init(keyCode: 49, modifiers: 2304)
         case .search: return .init(keyCode: 48, modifiers: 2048)
         case .quick: return .init(keyCode: 48, modifiers: 256)
@@ -26,6 +26,16 @@ struct AppShortcutConfiguration: Codable, Equatable {
     subscript(_ id: AppShortcutID) -> WMShortcut {
         get { bindings[id.rawValue] ?? id.defaultShortcut }
         set { bindings[id.rawValue] = newValue }
+    }
+    /// Older configurations may already use Option-Space for another panel.
+    /// Preserve that mapping and keep the previous voice default in that case.
+    func migrated() -> Self {
+        var copy = self
+        if bindings[AppShortcutID.dictation.rawValue] == nil,
+            AppShortcutID.allCases.contains(where: { $0 != .dictation && self[$0] == self[.dictation] }) {
+            copy[.dictation] = .init(keyCode: 2, modifiers: 6400)
+        }
+        return copy
     }
     static func reversed(_ shortcut: WMShortcut) -> WMShortcut {
         .init(keyCode: shortcut.keyCode, modifiers: shortcut.modifiers | 512)

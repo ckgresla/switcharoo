@@ -33,10 +33,6 @@ final class SoulverCalculator {
         let query =
             original
             .replacingOccurrences(
-                of: #"^\s*(.+)%\s+tip\s+on\s+(.+)$"#, with: "($2) * ($1)%",
-                options: [.regularExpression, .caseInsensitive]
-            )
-            .replacingOccurrences(
                 of: #"^\s*ratio\s+of\s+(.+)\s+to\s+(.+)$"#, with: "($1) / ($2)",
                 options: [.regularExpression, .caseInsensitive])
         guard query.count <= 400 else { return .init(error: "Expression is too long") }

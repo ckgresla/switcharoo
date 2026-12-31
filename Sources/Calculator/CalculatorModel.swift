@@ -86,7 +86,7 @@ final class CalculatorModel: ObservableObject {
             didChange?()
             return
         }
-        if liveClock && text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "now" {
+        if liveClock && ["now", "time"].contains(text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
             updateTime()
             return
         }

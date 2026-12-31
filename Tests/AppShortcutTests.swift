@@ -6,6 +6,7 @@ import Foundation
         func rejected(_ config: AppShortcutConfiguration,_ label: String) { do { _ = try config.validated(); fatalError(label) } catch { count += 1 } }
         let defaults = AppShortcutConfiguration()
         _ = try defaults.validated()
+        check(defaults[.dictation] == .init(keyCode:49,modifiers:2048),"Option Space")
         check(defaults[.launcher] == .init(keyCode:49,modifiers:2304),"launcher default")
         check(defaults[.search] == .init(keyCode:48,modifiers:2048),"search default")
         check(defaults[.quick] == .init(keyCode:48,modifiers:256),"quick default")
@@ -28,6 +29,11 @@ import Foundation
             let restored = try JSONDecoder().decode(AppShortcutConfiguration.self,from:JSONEncoder().encode(config))
             check(config == restored,"all bindings persist")
         }
+        var legacy = defaults
+        legacy[.launcher] = defaults[.dictation]
+        let migrated = try legacy.migrated().validated()
+        check(migrated[.launcher] == defaults[.dictation], "keep existing launcher on Option Space")
+        check(migrated[.dictation] == .init(keyCode: 2, modifiers: 6400), "previous voice fallback")
         var duplicate = defaults; duplicate[.launcher] = defaults[.settings]; rejected(duplicate,"duplicate")
         duplicate = defaults; duplicate[.launcher] = AppShortcutConfiguration.reversed(defaults[.quick]); rejected(duplicate,"reverse collision")
         duplicate = defaults; duplicate[.search] = .init(keyCode:17,modifiers:2560); rejected(duplicate,"Shift reverse reserved")

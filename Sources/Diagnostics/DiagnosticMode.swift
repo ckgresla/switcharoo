@@ -5,6 +5,10 @@ import ServiceManagement
 
 extension App {
     func runDiagnostic() -> Bool {
+        if CommandLine.arguments.contains("--index-benchmark") {
+            WindowDiagnostics.shared.measureIndex()
+            return true
+        }
         if CommandLine.arguments.contains("--workspace-checks") {
             workspaceChecks()
             return true
