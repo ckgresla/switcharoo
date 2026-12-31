@@ -26,7 +26,7 @@ extension App {
             NSApp.terminate(nil)
             return true
         }
-        if CommandLine.arguments.contains("--readme-preview") {
+        if CommandLine.arguments.contains("--readme-preview") || CommandLine.arguments.contains("--adaptive-preview") {
             LauncherDiagnostics.renderReadme()
             return true
         }

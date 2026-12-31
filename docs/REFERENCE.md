@@ -11,6 +11,8 @@ The default shortcut is ⌥⌘Space. Existing shortcuts are preserved. To use �
 | ⌘, | Open Settings in the active panel |
 | ↓ or magnifier | Browse commands |
 | ⌘K | Contextual actions for the current result or bar |
+| ⌃J / ⌃K | Move down / up in launcher results, Settings, actions, pins or the window list |
+| ⌘Q | Close the current tool window or dismiss the launcher. In a switcher, quit the highlighted app |
 | ⌥Tab | Search windows |
 | ⌘Tab | Cycle and release Command to switch |
 | Shift with either switcher | Reverse direction |
@@ -22,19 +24,27 @@ The default bar is 600 × 72 points with a magnifier and a blinking caret. The l
 
 Use **Settings · General** to change appearance, animations, corners, login behavior and launcher size. Compact starts with the bar alone. Full opens the scrollable list. Browsing with ↓ or the magnifier does not change this preference. Select System, Light or Dark using the swatches. Open Animations to preview transitions by hovering. Hover over the magnifier to reveal the filter. Click it or press ⌘F to keep it open. Typing filters the current page immediately, even when the field is collapsed. ↑ and ↓ move, Return activates the selected row and Esc returns to the previous level. **Search** toggles applications, calculator, links, Google lookups, utility tools and snippets. Appearance and window management are configured only in Settings. Settings stays reachable. **Menu bar** controls Switcharoo's own status menu. Click the arrows to reorder enabled commands or press ⌥Return to move down and ⇧⌥Return to move up.
 
+Use **Quit Switcharoo** in the menu bar to stop the background app. My Schedule stays hidden from the launcher, menu bar and Settings. Its saved position in the menu is retained.
+
+## Calculator
+
+Type directly in the launcher or open Calculator. A date, conversion or arithmetic expression shows just its answer. A function such as `sin(x)`, `y = x²` or `f(x) = 2x + 1` produces a plot. Use `plot 4` for a horizontal line. An equation such as `x² = 4` goes to the solver. A relation such as `x² + y² = 4` draws its contour.
+
+Press Return on a plot to open Calculator with that input. Use a semicolon between curves, for example `sin(x); cos(x)`. Click a curve label to hide or show it. Hover to inspect the nearest sampled point, drag to pan and use the zoom and reset controls beneath the graph. Single-letter parameters such as `a` and `b` in `a*x+b` get sliders. Switching back to `today` clears the graph.
+
 ## Google lookups
 
 The launcher recognizes `weather in London`, `stock Apple`, `$AAPL`, `BA1444 tomorrow` and `time from Paris to Lyon by car`. Press Return or click the lookup control to send that query to Google in a nonpersistent WebKit session. Esc returns to the original query. **Open in browser** (⌘Return) opens the page externally. A selected external result needs confirmation. Google controls availability, consent, freshness, and formatting. The embedded pages cannot feed figures back into an equation. Turn recognition off in **Settings · Search · Google lookups**. Workspaces saved with an older source list can opt in there.
 
 ## Layout and configuration
 
-Drag the top or bottom margin of the bar to position it. Hold Option at release to bypass snapping. Choose **Settings · Layout** or right-click the magnifier and choose **Edit layout**. The launcher stays open with the same alignment guides used during a normal bar drag. Drag the grip on the left to move it, including across displays. Pull the lower-right grip diagonally inward for rounder corners or outward for flatter ones. Use **Add widget** (⌘N) to place a clock, date, battery readout or timer and drag it into position. Right-click a widget to change its background or visibility or remove it. Positions and corners save when you release the mouse. Return or Esc leaves Layout.
+Drag the top or bottom margin of the bar to position it. Hold Option at release to bypass snapping. Choose **Settings · Layout** or right-click the magnifier and choose **Edit layout**. The launcher stays open with the same alignment guides used during a normal bar drag. Drag the grip on the left to move it, including across displays. Pull the lower-right grip diagonally inward for rounder corners or outward for flatter ones. Use **Add widget** (⌘N) to place a clock, date, battery readout or timer and drag it into position. Preview Compact, Standard or Large before adding a widget. Right-click a widget to change its style, background or visibility, or to remove it. A compact clock shows the time alone. Large adds the weekday and date in the chosen zone. Use **Settings · Advanced · Bar clock** for the time format inside the launcher. The optional per-widget `style` and global `barClockStyle` accept `compact`, `standard` or `large`. Existing widgets default to Standard. Positions and corners save when you release the mouse. Return or Esc leaves Layout.
 
 In **Settings · General**, drag the Corners slider to preview a radius from 0 to 36 points. With an empty filter, use ↑ and ↓ to select Animations or Corners and ← and → to adjust the value. The number menu offers three preset shapes. Smooth is the default. Instant skips animation, Fade changes opacity, Glide adds vertical movement and Haze briefly softens content. macOS Reduce Motion overrides the stored preference.
 
 Search results can grow upward near a screen edge. The input returns to its saved position when leaving a tall page.
 
-Timers shows the nearest running deadline. Batteries shows the Mac and connected accessories with battery data reported by macOS, rotating through three readings at a time. A shared background refresh runs every two minutes while the widget is visible. Device readings stay in memory. Local clocks use `"zone": "system"`. The clock picker defaults to **Follow system time zone**. Explicit city clocks keep their zone. Date widgets, `now`, the bar clock and Schedule follow macOS. The calculator worker restarts on the next evaluation after a time zone change. Each of the 12 available widget slots has an optional background and an **Always show** switch. The default is to appear with the launcher. Right-click the time result to add a local clock. Right-click a widget to remove it.
+Timers shows the nearest running deadline. Batteries shows the Mac and connected accessories with battery data reported by macOS, rotating through three readings at a time. A shared background refresh runs every two minutes while the widget is visible. Device readings stay in memory. Local clocks use `"zone": "system"`. The clock picker defaults to **Follow system time zone**. Explicit city clocks keep their zone. Date widgets, `now` and the bar clock follow macOS. The calculator worker restarts on the next evaluation after a time zone change. Each of the 12 available widget slots has an optional background and an **Always show** switch. The default is to appear with the launcher. Right-click the time result to add a local clock. Right-click a widget to remove it.
 
 The directory is `~/Library/Application Support/switcharoo`. **Advanced** reveals or reloads the configuration. For external edits, start from a copy of `workspace.json`, or generate defaults for a new file. Validate the candidate before replacing the file atomically and sending the reload notification.
 
@@ -57,11 +67,11 @@ Snippets are stored separately as plaintext in `snippets.json`. Use ⌘F to sear
 
 ## Voice
 
-Hold **⌥Space** to record in a small system-wide panel. Release to insert. Under **Settings · Voice**, disable **Hold shortcut to talk** to press once to start and again to finish. **Copy only** leaves the dictation on the clipboard. **Restore clipboard after pasting** restores previous items if the clipboard has not changed. The configuration keys are `pushToTalk`, `copyVoiceOnly` and `restoreVoiceClipboard`. Esc cancels. Paste needs Accessibility and the original app to regain focus. If another app owns the shortcut, release it there or change **Settings · Shortcuts · Voice Transcription**. Your saved binding takes precedence.
+Hold **⌥Space** to record. The 172 × 40 point waveform appears centered on the display under the pointer, 15 points above the bottom of the work area. Release to transcribe and insert. Under **Settings · Voice**, disable **Hold shortcut to talk** to press once to start and again to finish. **Copy only** leaves the dictation on the clipboard. **Restore clipboard after pasting** restores previous items if the clipboard has not changed. The configuration keys are `pushToTalk`, `copyVoiceOnly` and `restoreVoiceClipboard`. Esc cancels. Paste needs Accessibility and the original app to regain focus. If another app owns the shortcut, release it there or change **Settings · Shortcuts · Voice Transcription**. Your saved binding takes precedence.
 
 **Settings · Voice · Vocabulary** accepts one name or phrase per line. Use ⌘S to save. Disable cleanup to keep fillers and stutters. If enabled, leave the filler list empty for language defaults or replace it with your own words. These lists are stored in local app preferences. **Play recording sounds** and **Add a space after dictation** are off by default.
 
-**Settings · Voice · Show live text** replaces the shortcut waveform with a wide, two-line preview. It estimates the last six seconds of speech locally, up to once a second. Provisional words can change. The complete recording is decoded separately before saving or pasting, and provisional predictions are never saved. Click the waveform to see words or click the words to switch back for this recording. The waveform skips preview inference. The optional configuration key is `liveDictation`.
+**Settings · Voice · Show live text** adds a wider preview above the waveform. It estimates the last six seconds of speech locally, up to once a second. Provisional words can change. The complete recording is decoded separately before saving or pasting, and provisional predictions are never saved. Click the waveform to see words or click the words to switch back for this recording. The waveform skips preview inference. The optional configuration key is `liveDictation`.
 
 Open **Voice Transcription** in the launcher to record for review. Use the history icon (⇧⌘H) to search recent text, copy a row, open and edit an entry, save with ⌘S, or delete it. Esc steps back to your current draft. History records each finished utterance before delivery, even when the previous app does not accept Paste. A combined review draft is separate from individual recordings.
 

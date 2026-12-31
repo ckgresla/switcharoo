@@ -6,7 +6,6 @@ struct CalculatorAnswerView: View {
     @ObservedObject var model: CalculatorModel
     @ObservedObject private var workspace = Workspace.shared
     @Environment(\.colorScheme) private var scheme
-    var openGraph: (() -> Void)?
     var replaceQuery: ((String) -> Void)?
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -37,13 +36,6 @@ struct CalculatorAnswerView: View {
                     }
                 }.padding(.horizontal, 24).frame(height: 101)
                 HStack(spacing: 10) {
-                    if let openGraph {
-                        Button {
-                            openGraph()
-                        } label: {
-                            Label("Graph", systemImage: "chart.xyaxis.line")
-                        }
-                    }
                     Spacer()
                     Button("Copy answer") { model.copy() }.disabled(!model.canCopy)
                     LauncherKeycap(text: "↩")
@@ -95,184 +87,127 @@ struct CalculatorAnswerView: View {
     }
 }
 
-struct GraphExpression: Identifiable, Codable, Equatable {
-    var id = UUID()
-    var text: String
-    var enabled = true
-}
-final class CalculatorGraphModel: ObservableObject {
-    @Published var expressions: [GraphExpression] = {
-        guard let data = UserDefaults.standard.data(forKey: "calculator.expressions"),
-            let saved = try? JSONDecoder().decode([GraphExpression].self, from: data), saved.count <= 6
-        else {
-            return [GraphExpression(text: "y = sin(x)")]
-        }
-        return saved
-    }()
-    {
-        didSet {
-            if let data = try? JSONEncoder().encode(expressions) {
-                UserDefaults.standard.set(data, forKey: "calculator.expressions")
-            }
-            update()
-        }
-    }
-    @Published var parameters: [String: Double] = [:] { didSet { update() } }
-    var variables: [String] {
-        let names = expressions.filter(\.enabled).flatMap { expression in
-            expression.text.split(whereSeparator: { !$0.isLetter }).map(String.init)
-        }
-        return Set(names.filter { $0.count == 1 && "abcdfghijklmnopqrstuvwz".contains($0) }).sorted()
-    }
-    @Published private(set) var curves: [CalculatorCurve] = []
-    @Published private(set) var error: String?
-    @Published var center = CGPoint.zero
-    @Published var span = CGSize(width: 20, height: 20)
-    private var pending: DispatchWorkItem?
-    private var evaluation: DispatchWorkItem?
-    private var generation = 0
-    var xmin: Double { center.x - span.width / 2 }
-    var xmax: Double { center.x + span.width / 2 }
-    func update() {
-        generation += 1
-        let current = generation
-        pending?.cancel()
-        evaluation?.cancel()
-        let pending = DispatchWorkItem { [weak self] in
-            guard let self, current == self.generation else { return }
-            self.evaluation = CalculatorEngine.shared.evaluate([
-                "mode": "graph", "expressions": self.expressions.map { $0.enabled ? $0.text : "" },
-                "xmin": self.xmin, "xmax": self.xmax, "a": self.parameters["a"] ?? 1,
-                "ymin": self.center.y - self.span.height/2, "ymax": self.center.y + self.span.height/2,
-                "parameters": Dictionary(uniqueKeysWithValues: self.variables.map { ($0, self.parameters[$0] ?? 1) }),
-            ]) { [weak self] response in
-                guard let self, current == self.generation else { return }
-                self.curves = response.curves ?? []
-                self.error = response.error
-            }
-        }
-        self.pending = pending
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1, execute: pending)
-    }
-    func zoom(_ scale: Double) {
-        let width = span.width * scale
-        guard width > 0.00001, width < 1e7 else { return }
-        span = CGSize(width: width, height: span.height * scale)
-        update()
-    }
-    func reset() {
-        center = .zero
-        span = CGSize(width: 20, height: 20)
-        update()
+struct CalculatorWorkspaceView: View {
+    @ObservedObject var calculator: CalculatorModel
+    @Binding var query: String
+    @FocusState private var focused: Bool
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Image(systemName: calculator.plotting ? "chart.xyaxis.line" : "plus.forwardslash.minus")
+                    .font(.system(size: 18)).foregroundStyle(.secondary).frame(width: 22)
+                TextField("Calculate, convert or plot", text: $query)
+                    .textFieldStyle(.plain).font(.system(size: 20)).focused($focused)
+                    .onSubmit { if calculator.evaluatedQuery == query { calculator.copy() } }
+                if !query.isEmpty {
+                    Button { query = ""; focused = true } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }.buttonStyle(.plain).accessibilityLabel("Clear expression")
+                }
+            }.padding(.horizontal, 24).frame(height: 52)
+            Group {
+                if calculator.plotting {
+                    PlotResult(model: calculator.graph, query: $query)
+                } else if calculator.hasContent && (calculator.evaluatedQuery == query || calculator.hasRates) {
+                    CalculatorAnswerView(model: calculator, replaceQuery: { query = $0 })
+                } else if calculator.pending {
+                    ProgressView().controlSize(.small).frame(maxHeight: .infinity)
+                } else if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    HStack(spacing: 10) {
+                        ForEach(["18% of 240", "8 km in mi", "today", "sin(x)"], id: \.self) { example in
+                            Button { query = example; focused = true } label: {
+                                Text(example).padding(.horizontal, 12).padding(.vertical, 7)
+                                    .background(.primary.opacity(0.05), in: Capsule())
+                            }.buttonStyle(.plain)
+                        }
+                        Spacer()
+                    }.font(.system(size: 13)).padding(.horizontal, 22).frame(height: 64)
+                } else {
+                    Text("Check the expression or try a function such as sin(x).")
+                        .font(.system(size: 13)).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).frame(height: 64)
+                }
+            }.transition(PanelMotion.current.transition)
+        }.frame(maxHeight: .infinity, alignment: .top)
+            .animation(PanelMotion.current.animation, value: calculator.plotting)
+            .onAppear { focused = true; calculator.update(query) }
     }
 }
 
-struct CalculatorWorkspaceView: View {
-    @StateObject private var calculator = CalculatorModel()
-    @StateObject private var graph = CalculatorGraphModel()
-    @State private var query = ""
-    @FocusState private var focused: Bool
+struct PlotResult: View {
+    @ObservedObject var model: CalculatorGraphModel
+    @Binding var query: String
+    var expand: (() -> Void)?
+    @State private var trace: CGPoint?
     @Environment(\.colorScheme) private var scheme
-    init(initialQuery: String = "") { _query = State(initialValue: initialQuery) }
-    private func update() { calculator.update(query) }
-    private func copy() { calculator.copy() }
     var body: some View {
         VStack(spacing: 0) {
-            TextField("Calculate or convert…", text: $query).textFieldStyle(.plain)
-                .font(SwitcharooTypography.ui(size: 17)).padding(.horizontal, 20).frame(height: 48)
-                .focused($focused).onSubmit(copy).onChange(of: query) { _, _ in update() }
-            if calculator.hasContent { CalculatorAnswerView(model: calculator, replaceQuery: { query = $0 }) }
-            Divider()
-            HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ScrollView {
-                        VStack(spacing: 0) {
-                            ForEach(Array(graph.expressions.enumerated()), id: \.element.id) { index, expression in
-                                VStack(alignment: .leading, spacing: 5) {
-                                    HStack(spacing: 8) {
-                                        Button {
-                                            graph.expressions[index].enabled.toggle()
-                                        } label: {
-                                            Text("\(index+1)").font(SwitcharooTypography.ui(size: 11))
-                                                .foregroundStyle(curveColor(index, scheme)).opacity(
-                                                    expression.enabled ? 1 : 0.3
-                                                ).frame(width: 14, height: 16)
-                                        }.buttonStyle(LauncherHoverStyle()).accessibilityLabel(
-                                            expression.enabled
-                                                ? "Hide expression \(index+1)" : "Show expression \(index+1)")
-                                        TextField(
-                                            "y =",
-                                            text: Binding(
-                                                get: {
-                                                    graph.expressions.first { $0.id == expression.id }?.text ?? ""
-                                                },
-                                                set: { text in
-                                                    if let i = graph.expressions.firstIndex(where: {
-                                                        $0.id == expression.id
-                                                    }) {
-                                                        graph.expressions[i].text = text
-                                                    }
-                                                })
-                                        ).textFieldStyle(.plain).font(SwitcharooTypography.ui(size: 13))
-                                            .accessibilityLabel("Expression \(index+1)")
-                                        Button {
-                                            graph.expressions.remove(at: index)
-                                        } label: {
-                                            Image(systemName: "xmark").font(.system(size: 10))
-                                        }.buttonStyle(LauncherHoverStyle()).accessibilityLabel(
-                                            "Remove expression \(index+1)")
-                                    }
-                                    if index < graph.curves.count, let error = graph.curves[index].error {
-                                        Text(error).font(SwitcharooTypography.ui(size: 11)).foregroundStyle(
-                                            .secondary)
-                                    }
-                                }.padding(12)
-                                Divider()
-                            }
+            CalculatorPlot(trace: $trace, model: model)
+                .frame(height: 280).background(.primary.opacity(0.025))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+            if !model.variables.isEmpty {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(model.variables, id: \.self) { key in
+                            HStack {
+                                Text(key)
+                                Slider(value: Binding(get: { model.parameters[key] ?? 1 },
+                                    set: { model.parameters[key] = $0; model.update() }), in: -10...10, step: 0.1)
+                                    .accessibilityLabel("Parameter " + key)
+                                Text(model.parameters[key] ?? 1, format: .number.precision(.fractionLength(1)))
+                                    .monospacedDigit().frame(width: 44, alignment: .trailing)
+                            }.font(.system(size: 13)).frame(height: 34)
                         }
                     }
-                    Button {
-                        graph.expressions.append(GraphExpression(text: ""))
-                    } label: {
-                        Label("Expression", systemImage: "plus")
-                    }
-                    .buttonStyle(LauncherHoverStyle()).font(SwitcharooTypography.ui(size: 12)).padding(12)
-                    .disabled(graph.expressions.count >= 6)
-                    if !graph.variables.isEmpty {
-                        ScrollView {
-                            ForEach(graph.variables, id: \.self) { key in
-                                HStack {
-                                    Text(key)
-                                    Slider(value: Binding(get: { graph.parameters[key] ?? 1 },
-                                        set: { graph.parameters[key] = $0 }), in: -10...10, step: 0.1)
-                                        .accessibilityLabel("Parameter " + key)
-                                    Text(graph.parameters[key] ?? 1, format: .number.precision(.fractionLength(1)))
-                                        .monospacedDigit().frame(width: 42, alignment: .trailing)
-                                }.font(.system(size: 12)).padding(.horizontal, 12)
-                            }
-                        }.frame(height: CGFloat(min(3, graph.variables.count)) * 34)
-                    }
-                }.frame(width: 198)
-                Divider()
-                CalculatorPlot(model: graph)
+                }.frame(height: CGFloat(min(3, model.variables.count)) * 34).padding(.horizontal, 9)
             }
-            if let error = graph.error {
-                Text(error).font(SwitcharooTypography.ui(size: 12)).foregroundStyle(.secondary).padding(8)
-            }
-        }.onAppear {
-            focused = true
-            update()
-            graph.update()
-        }
+            HStack(spacing: 10) {
+                if let error = model.error {
+                    Text(error).lineLimit(1).help(error)
+                } else if let trace {
+                    Text("x  \(Self.format(trace.x))     y  \(Self.format(trace.y))").monospacedDigit()
+                } else if let input = model.input, input.expressions.count > 1 {
+                    ForEach(Array(input.expressions.prefix(6).enumerated()), id: \.offset) { i, text in
+                        Button {
+                            if !model.hidden.insert(i).inserted { model.hidden.remove(i) }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Circle().fill(curveColor(i, scheme)).frame(width: 7, height: 7)
+                                Text(text).lineLimit(1)
+                            }.opacity(model.hidden.contains(i) ? 0.4 : 1)
+                        }.help("Show or hide " + text)
+                    }
+                } else {
+                    Text("Drag to pan · Hover to inspect").lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Button { model.zoom(1.25) } label: { Image(systemName: "minus") }.help("Zoom out")
+                Button { model.zoom(0.8) } label: { Image(systemName: "plus") }.help("Zoom in")
+                Button { model.reset() } label: { Image(systemName: "arrow.counterclockwise") }.help("Reset graph")
+                if let expand {
+                    Button(action: expand) { HStack { Text("Calculator"); LauncherKeycap(text: "↩") } }
+                } else {
+                    Button { query += "; " } label: { Label("Curve", systemImage: "plus") }
+                        .disabled((model.input?.expressions.count ?? 0) >= 6 || query.trimmingCharacters(in: .whitespaces).hasSuffix(";"))
+                }
+            }.font(.system(size: 12)).foregroundStyle(.secondary)
+                .buttonStyle(LauncherHoverStyle()).frame(height: 56).padding(.horizontal, 6)
+        }.padding(.horizontal, 20).padding(.top, 8).onChange(of: query) { trace = nil }
+    }
+    private static func format(_ value: CGFloat) -> String {
+        Double(value).formatted(.number.precision(.significantDigits(1...5)))
     }
 }
 
 private func curveColor(_ index: Int, _ scheme: ColorScheme) -> Color {
-    let shades = [0.05, 0.41, 0.24, 0.5, 0.15, 0.33]
-    let shade = shades[index % shades.count]
-    return Color(white: scheme == .dark ? 1 - shade : shade)
+    if index == 0 { return .primary }
+    let palette = scheme == .dark ? [0x96cdfb, 0xf28fad, 0x95d7a7, 0xc9cbff, 0xf2b27f]
+        : [0x3f78b5, 0xc85f65, 0x4f8a67, 0x8278b8, 0xcc7a3a]
+    let rgb = palette[(index - 1) % palette.count]
+    return Color(red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
 }
 private struct CalculatorPlot: View {
+    @Binding var trace: CGPoint?
     @ObservedObject var model: CalculatorGraphModel
     @Environment(\.colorScheme) private var scheme
     @State private var dragStart: CGPoint?
@@ -299,10 +234,10 @@ private struct CalculatorPlot: View {
                         line, with: .color(.primary.opacity(abs(x) < sx * 0.01 ? 0.25 : 0.08)), lineWidth: 1)
                     if abs(x) > sx * 0.01, px(x) > 20, px(x) < size.width - 20 {
                         context.draw(
-                            Text(x, format: .number.precision(.significantDigits(3))).font(
+                            Text(x, format: .number.precision(.significantDigits(1...4))).font(
                                 SwitcharooTypography.ui(size: 11)
                             ).foregroundColor(.secondary),
-                            at: CGPoint(x: px(x), y: min(size.height - 12, max(12, py(0) + 14))))
+                            at: CGPoint(x: px(x), y: size.height - 13))
                     }
                 }
                 for y in stride(from: ceil(ymin / sy) * sy, through: ymax, by: sy) {
@@ -313,10 +248,10 @@ private struct CalculatorPlot: View {
                         line, with: .color(.primary.opacity(abs(y) < sy * 0.01 ? 0.25 : 0.08)), lineWidth: 1)
                     if abs(y) > sy * 0.01, py(y) > 14, py(y) < size.height - 14 {
                         context.draw(
-                            Text(y, format: .number.precision(.significantDigits(3))).font(
+                            Text(y, format: .number.precision(.significantDigits(1...4))).font(
                                 SwitcharooTypography.ui(size: 11)
                             ).foregroundColor(.secondary),
-                            at: CGPoint(x: min(size.width - 20, max(20, px(0) + 20)), y: py(y)))
+                            at: CGPoint(x: 20, y: py(y)))
                     }
                 }
                 context.draw(
@@ -326,7 +261,7 @@ private struct CalculatorPlot: View {
                     Text("y").font(SwitcharooTypography.ui(size: 11)).foregroundColor(.secondary),
                     at: CGPoint(x: min(size.width - 12, max(12, px(0) + 12)), y: 12))
                 context.clip(to: Path(CGRect(origin: .zero, size: size)))
-                for (index, curve) in model.curves.enumerated() {
+                for (index, curve) in model.curves.enumerated() where !model.hidden.contains(index) {
                     var path = Path()
                     var previous: CGPoint?
                     for sample in curve.points {
@@ -351,36 +286,36 @@ private struct CalculatorPlot: View {
                         path, with: .color(curveColor(index, scheme)),
                         style: StrokeStyle(lineWidth: 2, dash: dashes[index % 6]))
                 }
-            }.contentShape(Rectangle()).gesture(
+                if let trace {
+                    let dot = CGRect(x: px(trace.x) - 4, y: py(trace.y) - 4, width: 8, height: 8)
+                    context.fill(Path(ellipseIn: dot), with: .color(.primary))
+                }
+            }.contentShape(Rectangle()).onContinuousHover { phase in
+                guard case .active(let p) = phase, dragStart == nil else { trace = nil; return }
+                let x = model.xmin + p.x / geometry.size.width * model.span.width
+                let y = model.center.y + (0.5 - p.y / geometry.size.height) * model.span.height
+                var best = Double.infinity
+                var nearest: CGPoint?
+                for (i, curve) in model.curves.enumerated() where !model.hidden.contains(i) {
+                    for pt in curve.points {
+                        guard pt.count == 2, let a = pt[0], let b = pt[1] else { continue }
+                        let score = hypot((x - a) / model.span.width * 2, (y - b) / model.span.height)
+                        if score < best { best = score; nearest = CGPoint(x: a, y: b) }
+                    }
+                }
+                trace = nearest
+            }.gesture(
                 DragGesture().onChanged { value in
                     if dragStart == nil { dragStart = model.center }
                     guard let start = dragStart else { return }
                     model.center = CGPoint(
                         x: start.x - value.translation.width / geometry.size.width * model.span.width,
                         y: start.y + value.translation.height / geometry.size.height * model.span.height)
-                    model.update()
+                    trace = nil
+                    model.update(manual: true)
                 }.onEnded { _ in dragStart = nil }
             )
             .accessibilityLabel("Graph of calculator expressions. Drag to pan; use zoom controls to change range.")
-            VStack(spacing: 10) {
-                Button {
-                    model.zoom(0.8)
-                } label: {
-                    Image(systemName: "plus")
-                }.accessibilityLabel("Zoom in")
-                Button {
-                    model.zoom(1.25)
-                } label: {
-                    Image(systemName: "minus")
-                }.accessibilityLabel("Zoom out")
-                Button {
-                    model.reset()
-                } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                }.accessibilityLabel("Reset graph")
-            }.buttonStyle(LauncherHoverStyle()).padding(10).background(
-                ToolStyle.background(scheme), in: RoundedRectangle(cornerRadius: 8)
-            ).padding(10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         }
     }
 }

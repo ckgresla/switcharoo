@@ -57,7 +57,26 @@ class CenteredSearchCell: PersistentSearchCell {
     }
 }
 
+extension NSEvent {
+    var vimListMove: Int? {
+        guard modifierFlags.intersection([.command, .option, .shift, .control]) == .control else { return nil }
+        switch charactersIgnoringModifiers?.lowercased() {
+        case "j": return 1
+        case "k": return -1
+        default: return nil
+        }
+    }
+}
+
 final class SteadyCaretEditor: NSTextView {
+    override func keyDown(with event: NSEvent) {
+        if let direction = event.vimListMove, !hasMarkedText() {
+            doCommand(by: direction > 0 ? #selector(NSResponder.moveDown(_:)) : #selector(NSResponder.moveUp(_:)))
+            return
+        }
+        super.keyDown(with: event)
+    }
+
     var blinks = false
     override func drawInsertionPoint(in rect: NSRect, color: NSColor, turnedOn flag: Bool) {
         super.drawInsertionPoint(in: rect, color: color, turnedOn: blinks ? flag : true)

@@ -47,40 +47,10 @@ final class LauncherController: NSObject, NSWindowDelegate {
     private(set) var hotkeyIssue: String?
     private var resizeTimer: Timer?
     private var resizeTarget: CGRect?
-    private var fadeTimer: Timer?
-    private var closing = false
-    var isVisible: Bool { panel?.isVisible == true && !closing }
+    private var dismissing = false
+    var isVisible: Bool { panel?.presented == true && !dismissing }
     private var motion: PanelMotion { demo ? .instant : .current }
 
-    private func fade(_ panel: NSPanel, to alpha: CGFloat) {
-        fadeTimer?.invalidate()
-        let start = CACurrentMediaTime()
-        let initial = panel.alphaValue
-        let seconds = min(motion.duration, alpha == 0 ? 0.095 : 0.14)
-        closing = alpha == 0
-        panel.ignoresMouseEvents = closing
-        func complete() {
-            if alpha == 0 { panel.orderOut(nil) }
-            panel.alphaValue = 1
-            panel.ignoresMouseEvents = false
-            closing = false
-        }
-        guard seconds > 0 else {
-            complete()
-            return
-        }
-        let timer = Timer(timeInterval: 1 / 90, repeats: true) { tick in
-            let t = (CACurrentMediaTime() - start) / seconds
-            if t >= 1 {
-                tick.invalidate()
-                complete()
-                return
-            }
-            panel.alphaValue = initial + (alpha - initial) * (1 - pow(1 - t, 3))
-        }
-        fadeTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
-    }
     private func stopResizing() {
         resizeTimer?.invalidate()
         resizeTimer = nil
@@ -88,7 +58,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
     }
     private func setPanelFrame(_ frame: CGRect, panel: NSPanel) {
         let style = motion
-        let animate = isVisible && !dragging && style != .instant && style != .fade
+        let animate = isVisible && !dragging && style != .instant
         if animate && resizeTarget == frame { return }
         stopResizing()
         let from = panel.frame
@@ -171,6 +141,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
             switcharooLog("launcher: prewarm=\(String(format: "%.1f",(CACurrentMediaTime()-start)*1000))ms")
         }
     }
+    private var voiceDisplay: UInt32?
     private var voiceKey = VoiceShortcutState()
     private func voiceShortcut(pressed: Bool) {
         let voice = Dictation.shared
@@ -192,6 +163,8 @@ final class LauncherController: NSObject, NSWindowDelegate {
         if isVisible && model.route == .dictation && Dictation.shared.phase == .recording {
             Dictation.shared.finish(insert: true)
         } else if Dictation.shared.phase == .idle, Dictation.shared.download == nil {
+            let pointer = NSEvent.mouseLocation
+            voiceDisplay = NSScreen.screens.first { $0.frame.contains(pointer) }.map(Desktop.displayID)
             Dictation.shared.compact = true
             show(.dictation)
             Dictation.shared.scan(start: true)
@@ -238,17 +211,16 @@ final class LauncherController: NSObject, NSWindowDelegate {
         let start = CACurrentMediaTime()
         let opening = !isVisible
         if opening {
-            if closing {
-                fadeTimer?.invalidate()
-                panel?.orderOut(nil)
-                closing = false
+            if let panel, panel.presentation.closing {
+                panel.orderOut(nil)
+                panel.presentation.cancel(panel)
             }
             // Keep the search session across dismissals. Refresh a calculation
             // without removing its last answer (notably dates and live rates).
             if calculator.hasContent || calculator.pending {
                 calculator.update(model.calculatorQuery, force: true)
             }
-            if let app = NSApp.delegate as? App, app.panel?.isVisible == true {
+            if let app = NSApp.delegate as? App, app.panel?.presented == true {
                 previousFocus.inherit(from: app.previousFocus)
                 actionTarget = previousFocus.applicationPID.map { WMTarget(pid: $0, windowID: nil) }
             } else {
@@ -256,7 +228,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
                 previousFocus.capture(fallbackPID: WindowManager.shared.lastExternalPID)
             }
         }
-        if let app = NSApp.delegate as? App, app.panel?.isVisible == true { app.dismissPanel() }
+        if let app = NSApp.delegate as? App, app.panel?.presented == true { app.dismissPanel() }
         let beforePrepare = CACurrentMediaTime()
         prepare(preview: preview)
         let afterPrepare = CACurrentMediaTime()
@@ -265,12 +237,8 @@ final class LauncherController: NSObject, NSWindowDelegate {
         resize()
         let beforeOrder = CACurrentMediaTime()
         NSApp.activate(ignoringOtherApps: true)
-        if !preview { Desktop.shared.setLauncherVisible(true) }
-        if opening, let panel {
-            panel.alphaValue = motion == .instant ? 1 : 0
-            fade(panel, to: 1)
-        }
-        panel?.makeKeyAndOrderFront(nil)
+        if !preview { Desktop.shared.setLauncherVisible(!(route == .dictation && Dictation.shared.compact)) }
+        panel?.revealWindow(key: true, style: motion)
         syncGuides()
         let afterOrder = CACurrentMediaTime()
         panel?.contentView?.layoutSubtreeIfNeeded()
@@ -318,13 +286,18 @@ final class LauncherController: NSObject, NSWindowDelegate {
         }
     }
     func dismiss(restoreFocus: Bool = false, suspend: Bool = false) {
-        guard !closing, panel?.isVisible == true else { return }
+        guard isVisible else { return }
+        dismissing = true
         model.hide(suspend: suspend)
         calculator.suspendClock()
         finishDrag()
         if restoreFocus { previousFocus.restore() }
         stopResizing()
-        if let panel { fade(panel, to: 0) }
+        let overlay = model.route == .dictation && Dictation.shared.compact
+        panel?.dismissWindow(style: motion) {
+            if overlay { Dictation.shared.compact = false }
+        }
+        dismissing = false
         if !demo { Desktop.shared.setLauncherVisible(false) }
         guides.hide()
     }
@@ -353,7 +326,21 @@ final class LauncherController: NSObject, NSWindowDelegate {
         guides.update(frame: barFrame ?? composerFrame(in: panel.frame), screen: panel.screen)
     }
     func resize() {
-        guard let panel, !dragging else { return }
+        guard let panel, !dragging, !dismissing, !panel.presentation.closing else { return }
+        let voice = Dictation.shared
+        let overlay = model.route == .dictation && voice.compact
+        panel.hasShadow = !overlay
+        if overlay, let display = NSScreen.screens.first(where: { Desktop.displayID($0) == voiceDisplay }) ?? NSScreen.main {
+            let frame = LauncherPlacement.voiceFrame(screen: display.frame, workArea: display.visibleFrame,
+                live: voice.showsLiveText, decoding: voice.phase == .decoding)
+            if abs(panel.frame.minY - frame.minY) > 1 || !panel.isVisible {
+                stopResizing()
+                panel.setFrame(frame, display: false)
+            } else {
+                setPanelFrame(frame, panel: panel)
+            }
+            return
+        }
         let savedScreen = position.flatMap { saved in
             NSScreen.screens.first { Self.displayID($0) == saved.displayID }
         }
@@ -370,8 +357,9 @@ final class LauncherController: NSObject, NSWindowDelegate {
         let preferred: CGFloat
         switch model.route {
         case .search: preferred = barSize.height + model.searchHeight(calculator, count: count)
+        case .calculator: preferred = calculator.workspaceHeight
         case .settings: preferred = model.settingsHeight
-        case .dictation: preferred = Dictation.shared.compact ? 72 : 400
+        case .dictation: preferred = 400
         case .timers: preferred = CountdownModel.shared.panelHeight
         case .snippets: preferred = 430
         default: preferred = 600
@@ -392,13 +380,9 @@ final class LauncherController: NSObject, NSWindowDelegate {
             // A tall editor can borrow space across the anchor. Returning always restores the exact bar.
             frame.size.height = preferred
             if !expansion.upward { frame.origin.y = expansion.bar.maxY - preferred }
-            if ![.settings, .dictation, .snippets, .timers].contains(model.route) {
+            if ![.calculator, .settings, .dictation, .snippets, .timers].contains(model.route) {
                 frame.origin.x = anchor.midX - 350
                 frame.size.width = 700
-            }
-            if model.route == .dictation && Dictation.shared.compact {
-                frame.size.width = Dictation.shared.showsLiveText ? 492 : 334
-                frame.origin.x = anchor.midX - frame.width / 2
             }
             frame = LauncherPlacement.clamp(frame, to: screen.visibleFrame)
         }

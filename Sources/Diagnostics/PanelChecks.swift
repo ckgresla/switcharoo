@@ -114,7 +114,7 @@ extension LauncherController {
             self.show(preview: true)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
-            checks["base switcher hidden after launcher handoff"] = !app.panel.isVisible
+            checks["base switcher hidden after launcher handoff"] = !app.panel.presented
             checks["launcher owns its editor"] =
                 self.panel?.isKeyWindow == true && self.panel?.firstResponder is SteadyCaretEditor
             if let panel = self.panel, let editor = panel.firstResponder as? NSTextView,
@@ -153,9 +153,9 @@ extension LauncherController {
             self.model.actionItem = nil
             self.model.query = ""
             self.model.showingCommands = true
-            self.model.selectedID = "schedule"
+            self.model.selectedID = "timers"
             self.model.openActions()
-            checks["visible selection retains item actions"] = self.model.actionItem?.id == "schedule"
+            checks["visible selection retains item actions"] = self.model.actionItem?.id == "timers"
             self.model.actionItem = nil
             self.dismiss()
             app.show(startReversed: false)
@@ -166,7 +166,7 @@ extension LauncherController {
             if let editor = app.view.searchField.currentEditor() as? NSTextView {
                 editor.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
             }
-            checks["Escape dismisses Option-Tab"] = !app.panel.isVisible
+            checks["Escape dismisses Option-Tab"] = !app.panel.presented
             func settingsKey(_ window: NSWindow) -> Bool {
                 guard
                     let event = NSEvent.keyEvent(
@@ -190,13 +190,13 @@ extension LauncherController {
             checks["window management is a settings subpage"] = self.model.route == .settings
             app.show(startReversed: false)
             checks["Cmd-comma in Option-Tab opens app settings"] =
-                settingsKey(app.panel) && self.model.route == .settings && !app.panel.isVisible
+                settingsKey(app.panel) && self.model.route == .settings && !app.panel.presented
             app.show(startReversed: false)
             app.quickMode = true
             app.view.quickMode = true
             app.panel.makeFirstResponder(app.panel)
             checks["Cmd-comma in Command-Tab opens app settings"] =
-                settingsKey(app.panel) && self.model.route == .settings && !app.panel.isVisible
+                settingsKey(app.panel) && self.model.route == .settings && !app.panel.presented
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.7) {
             if let view = self.panel?.contentView { self.captureAlignment(view, name: "settings") }
@@ -265,13 +265,13 @@ extension LauncherController {
                 self.dismiss(restoreFocus: true)
                 self.show(preview: true)
                 checks["dismiss and reopen retains query"] = self.model.query == "Finder"
-                self.model.query = "My Schedule"
+                self.model.query = "Timers"
                 self.model.choose(
                     .init(
-                        id: "schedule", title: "My Schedule", detail: "Calendar", symbol: "calendar",
-                        action: .route(.schedule)))
+                        id: "timers", title: "Timers", detail: "Timer", symbol: "timer",
+                        action: .route(.timers)))
                 checks["submitting a tool clears the main query"] =
-                    self.model.query.isEmpty && self.model.route == .schedule
+                    self.model.query.isEmpty && self.model.route == .timers
                 self.model.back()
                 self.dismiss()
                 self.show(preview: true)

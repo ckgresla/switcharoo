@@ -49,11 +49,21 @@ final class ToolWindowHost: NSObject, NSWindowDelegate {
         window.delegate = self
         window.minSize = .init(width: 360, height: 250)
         window.collectionBehavior = [.fullScreenPrimary]
-        window.contentView = NSHostingView(rootView: ReaderBody(source: source))
+        let content = NSHostingView(rootView: ReaderBody(source: source))
+        content.sizingOptions = []
+        window.contentView = content
         window.center()
         readers.append(window)
         NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        window.revealWindow(key: true)
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if sender.presentation.closing { return false }
+        guard sender.isVisible, PanelMotion.current != .instant,
+            !sender.styleMask.contains(.fullScreen) else { return true }
+        sender.presentation.run(sender, entering: false, style: .current) { [weak sender] in sender?.close() }
+        return false
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -91,7 +101,7 @@ final class ToolWindowHost: NSObject, NSWindowDelegate {
         }
         window.deminiaturize(nil)
         NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
+        window.revealWindow(key: true)
         if fullscreen && !window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
     }
     func nativeWindow(_ id: CGWindowID?) -> NSWindow? {

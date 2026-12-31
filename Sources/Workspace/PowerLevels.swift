@@ -88,6 +88,7 @@ final class PowerLevels: ObservableObject {
 }
 
 struct BatteryWidget: View {
+    var layout: WidgetStyle = .standard
     @ObservedObject private var power = PowerLevels.shared
     var body: some View {
         let levels = power.levels
@@ -95,9 +96,10 @@ struct BatteryWidget: View {
             Label("No battery data", systemImage: "battery.0percent").font(.system(size: 14))
         } else {
             TimelineView(.periodic(from: .now, by: 6)) { tick in
-                let offset = Int(tick.date.timeIntervalSince1970 / 6) % ((levels.count + 2) / 3) * 3
+                let count = layout == .compact ? 1 : layout == .large ? 4 : 3
+                let offset = Int(tick.date.timeIntervalSince1970 / 6) % ((levels.count + count - 1) / count) * count
                 VStack(spacing: 3) {
-                    ForEach(offset..<min(offset + 3, levels.count), id: \.self) { i in
+                    ForEach(offset..<min(offset + count, levels.count), id: \.self) { i in
                         let entry = levels[i]
                         HStack {
                             Text(entry.name).lineLimit(1).truncationMode(.middle)
@@ -113,13 +115,18 @@ struct BatteryWidget: View {
 
 struct TimerWidget: View {
     @ObservedObject var model: CountdownModel
+    var layout: WidgetStyle = .standard
     var body: some View {
         if let next = model.timers.filter({ $0.state.running }).min(by: {
             $0.state.remaining(at: model.now) < $1.state.remaining(at: model.now)
         }) {
-            Text(next.displayName).font(.system(size: 13)).lineLimit(1).opacity(0.72)
+            if layout != .compact { Text(next.displayName).font(.system(size: 13)).lineLimit(1).opacity(0.72) }
             Text(TimerDuration.display(next.state.remaining(at: model.now)))
-                .font(.system(size: 22, weight: .medium)).monospacedDigit()
+                .font(.system(size: layout == .large ? 36 : 22, weight: .medium)).monospacedDigit()
+            if layout == .large {
+                Text(model.now.addingTimeInterval(next.state.remaining(at: model.now)), style: .time)
+                    .font(.system(size: 13)).opacity(0.72)
+            }
         } else {
             Label("No active timers", systemImage: "timer").font(.system(size: 14))
         }

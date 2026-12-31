@@ -49,7 +49,7 @@ enum LauncherDiagnostics {
             ) async {
                 panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 let width: CGFloat =
-                    [.search, .settings, .dictation, .snippets, .timers].contains(model.route) ? 600 : 700
+                    [.search, .settings, .dictation, .snippets, .timers, .calculator].contains(model.route) ? 600 : 700
                 panel.setContentSize(.init(width: width, height: height))
                 try? await Task.sleep(nanoseconds: fast ? 38_000_000 : 330_000_000)
                 precondition(!panel.isVisible)
@@ -58,6 +58,44 @@ enum LauncherDiagnostics {
                 view.cacheDisplay(in: view.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(
                     to: URL(fileURLWithPath: "/tmp/switcharoo-readme-" + name + ".png"))
+            }
+            if CommandLine.arguments.contains("--adaptive-preview") {
+                Workspace.shared.edit { $0.motion = .instant }
+                model.navigate(.calculator)
+                for (label, query) in [("empty", ""), ("date-answer", "today"), ("sine", "sin(x)"),
+                                       ("compare", "sin(x); cos(x)"), ("circle", "x²+y²=4"),
+                                       ("parameter", "a*x² + b"), ("unit", "8 km in mi")] {
+                    model.query = query
+                    try? await Task.sleep(for: .milliseconds(450))
+                    precondition(calculator.query == query)
+                    if calculator.plotting {
+                        precondition(calculator.graph.curves.first?.points.isEmpty == false && calculator.answer == nil)
+                    } else if !query.isEmpty {
+                        precondition(calculator.canCopy && calculator.graph.curves.isEmpty)
+                    }
+                    await capture(label, calculator.workspaceHeight)
+                    await capture(label + "-dark", calculator.workspaceHeight, dark: true)
+                }
+                model.navigate(.search)
+                model.query = "sin(x)"
+                await capture("inline-graph", 416)
+                await component("overlay", CompactVoice(voice: .shared, preview: true)
+                    .background(.white, in: Capsule()), width: 172, height: 40)
+                await component("listening", CompactVoice(voice: .shared, preview: true,
+                    sample: "Let’s move the design review to Friday morning.")
+                    .background(.white, in: RoundedRectangle(cornerRadius: 24)), width: 392, height: 116)
+                await component("transcribing", CompactVoice(voice: .shared, preview: true, working: true)
+                    .background(.white, in: Capsule()), width: 216, height: 40)
+                await component("widget-picker", WidgetComposer(close: {}).background(.white, in: RoundedRectangle(cornerRadius: 19)),
+                    width: 316, height: 450)
+                await component("clock-styles", HStack(spacing: 24) {
+                    ForEach(WidgetStyle.allCases, id: \.self) { style in
+                        ClockFace(clock: ClockWidget(zone: ClockWidget.systemZone, label: "Local", style: style))
+                    }
+                }.frame(width: 730, height: 158).background(Color(white: 0.93)), width: 730, height: 158)
+                print("Offscreen adaptive calculator, voice and clock preview checks passed")
+                NSApp.terminate(nil)
+                return
             }
             model.usage.pinned = []
             for corner in CornerStyle.allCases {
@@ -142,7 +180,7 @@ enum LauncherDiagnostics {
             Workspace.shared.usePreset(.rounded)
             await component(
                 "picker", WidgetComposer(close: {}).background(.white, in: RoundedRectangle(cornerRadius: 19)),
-                width: 316, height: 254)
+                width: 316, height: 450)
             await component(
                 "clock", ClockFace(clock: ClockWidget(zone: "Europe/London", label: "London", kind: .clock)),
                 width: 204, height: 78)
@@ -230,10 +268,10 @@ enum LauncherDiagnostics {
             history.draft += " Include the latest sketches."
             await capture("edit-voice", 400)
             history.visible = false
-            await component("recording", CompactVoice(voice: .shared, preview: true).background(.white, in: RoundedRectangle(cornerRadius: 25)), width: 334, height: 72)
+            await component("recording", CompactVoice(voice: .shared, preview: true).background(.white, in: Capsule()), width: 172, height: 40)
             for (index, line) in ["The meeting starts", "The meeting starts at nine tomorrow morning."].enumerated() {
                 await component("live-\(index)", CompactVoice(voice: .shared, preview: true, sample: line)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 25)), width: 492, height: 72)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 24)), width: 392, height: 116)
             }
             model.navigate(.schedule)
             await capture("schedule")

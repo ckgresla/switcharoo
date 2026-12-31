@@ -46,6 +46,11 @@ struct WidgetComposer: View {
     @State private var label = ""
     @State private var background = true
     @State private var always = false
+    @State private var style = WidgetStyle.standard
+    private var sample: ClockWidget {
+        let city = zone == ClockWidget.systemZone ? "Local" : String(zone.split(separator: "/").last ?? "").replacingOccurrences(of: "_", with: " ")
+        return ClockWidget(zone: zone, label: label.isEmpty ? city : label, kind: kind, background: background, style: style)
+    }
     let close: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -60,6 +65,14 @@ struct WidgetComposer: View {
                     }.buttonStyle(.plain)
                 }
             }
+            ClockFace(clock: sample)
+                .id(style).transition(PanelMotion.current.transition)
+                .frame(maxWidth: .infinity).frame(height: 140)
+                .background(background ? Color.primary.opacity(0.045) : Color(white: 0.22), in: RoundedRectangle(cornerRadius: 17))
+                .animation(PanelMotion.current.animation, value: style)
+            Picker("Style", selection: $style) {
+                ForEach(WidgetStyle.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            }.labelsHidden().pickerStyle(.segmented)
             if kind == .clock {
                 Picker("Time zone", selection: $zone) {
                     Text("Follow system time zone").tag(ClockWidget.systemZone)
@@ -90,7 +103,7 @@ struct WidgetComposer: View {
                     let screen = panel?.screen ?? NSScreen.main
                     if workspace.addWidget(
                         kind, label: label, zone: kind == .clock ? zone : ClockWidget.systemZone,
-                        display: screen.map(Desktop.displayID) ?? 0, background: background, always: always,
+                        display: screen.map(Desktop.displayID) ?? 0, background: background, always: always, style: style,
                         area: screen?.visibleFrame, avoiding: panel?.frame)
                     {
                         close()

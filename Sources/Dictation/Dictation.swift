@@ -200,9 +200,9 @@ final class Dictation: ObservableObject {
             }
         }
     }
-    func cancel() {
+    func cancel(keepOverlay: Bool = false) {
         revision += 1
-        compact = false
+        if !keepOverlay { compact = false }
         microphone?.session.cancel()
         microphone?.stop()
         microphone = nil
@@ -245,6 +245,7 @@ final class Dictation: ObservableObject {
         mic.stop()
         microphone = nil
         phase = .decoding
+        if compact { LauncherController.shared.resize() }
         if Workspace.shared.config.voiceFeedback == true { NSSound(named: "Pop")?.play() }
         let token = revision
         let archive = Workspace.shared.config.saveDictations == false ? nil : VoiceHistory.shared.archive

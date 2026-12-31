@@ -48,8 +48,7 @@ struct SwitcharooSettingsView: View {
     }
     private func changeMenu(_ item: MenuCommand, offset: Int) {
         workspace.edit { cfg in
-            guard let i = cfg.menu.firstIndex(of: item), cfg.menu.indices.contains(i + offset) else { return }
-            cfg.menu.swapAt(i, i + offset)
+            cfg.moveMenuItem(item, by: offset)
         }
     }
     private var rows: [PreferenceRow] {
@@ -86,7 +85,7 @@ struct SwitcharooSettingsView: View {
                 }
             }
         case "Menu bar":
-            return (config.menu + MenuCommand.allCases.filter { !config.menu.contains($0) }).map { item in
+            return (config.visibleMenu + MenuCommand.allCases.filter { $0 != .schedule && !config.menu.contains($0) }).map { item in
                 PreferenceRow(
                     title: item.label, symbol: "menubar.rectangle", enabled: config.menu.contains(item), menu: item
                 ) {
@@ -186,6 +185,11 @@ struct SwitcharooSettingsView: View {
                 },
                 .init(title: "Show time in bar", symbol: "clock", enabled: config.showTime) {
                     workspace.edit { $0.showTime.toggle() }
+                },
+                .init(title: "Bar clock", symbol: "clock.badge.checkmark", value: (config.barClockStyle ?? .standard).rawValue.capitalized) {
+                    let styles = WidgetStyle.allCases
+                    let i = styles.firstIndex(of: config.barClockStyle ?? .standard) ?? 1
+                    workspace.edit { $0.barClockStyle = styles[(i + 1) % styles.count] }
                 },
                 .init(title: "Reload configuration", symbol: "arrow.clockwise") { workspace.reload() },
                 .init(title: "Show configuration in Finder", symbol: "folder") {
@@ -338,7 +342,7 @@ struct SwitcharooSettingsView: View {
                     Text(row.title).lineLimit(1)
                     Spacer()
                     if !row.value.isEmpty, row.title != "Corners", row.title != "Animations",
-                        row.title != "Appearance", row.title != "Launcher",
+                        row.title != "Appearance", row.title != "Launcher", row.title != "Bar clock",
                         recording == nil || row.shortcut != recording
                     {
                         Text(row.value).font(.system(size: 14)).foregroundStyle(.secondary)
@@ -355,7 +359,7 @@ struct SwitcharooSettingsView: View {
                     }
                 ).frame(width: 166, height: 28)
             }
-            if let item = row.menu, let i = config.menu.firstIndex(of: item) {
+            if let item = row.menu, let i = config.visibleMenu.firstIndex(of: item) {
                 Button {
                     changeMenu(item, offset: -1)
                 } label: {
@@ -365,7 +369,7 @@ struct SwitcharooSettingsView: View {
                     changeMenu(item, offset: 1)
                 } label: {
                     Image(systemName: "chevron.down")
-                }.disabled(i + 1 == config.menu.count).help("Move down")
+                }.disabled(i + 1 == config.visibleMenu.count).help("Move down")
             }
             if row.title == "Corners" {
                 RadiusTrack()
@@ -398,6 +402,13 @@ struct SwitcharooSettingsView: View {
                             }.modifier(OptionPill(active: appearance == option))
                         }.accessibilityAddTraits(appearance == option ? .isSelected : [])
                     }
+                }
+            } else if row.title == "Bar clock" {
+                ForEach(WidgetStyle.allCases, id: \.self) { style in
+                    let active = style == (config.barClockStyle ?? .standard)
+                    Button { workspace.edit { $0.barClockStyle = style } } label: {
+                        BarTime(style: style).modifier(OptionPill(active: active))
+                    }.help(style.rawValue.capitalized).accessibilityAddTraits(active ? .isSelected : [])
                 }
             } else if row.title == "Launcher" {
                 HStack(spacing: 2) {

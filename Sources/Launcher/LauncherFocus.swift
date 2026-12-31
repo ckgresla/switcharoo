@@ -66,7 +66,7 @@ extension LauncherController {
             checks["launcher action target excludes unconfirmed selection"] = self.actionTarget?.pid == origin
             checks["handoff clears selection and rows"] =
                 app.selected == -1 && app.rows.isEmpty && app.view.rows.isEmpty
-            checks["handoff disarms modifier release"] = !app.quickMode && !app.panel.isVisible
+            checks["handoff disarms modifier release"] = !app.quickMode && !app.panel.presented
             // Exercise the launcher's Escape route, then a late switcher callback.
             self.model.back()
             app.commit()

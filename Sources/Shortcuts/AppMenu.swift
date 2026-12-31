@@ -36,11 +36,9 @@ extension App {
         launch.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
         appMenu.addItem(launch)
         appMenu.addItem(NSMenuItem.separator())
-        // Cmd+Q: when the panel is up, quit the highlighted app (canonical
-        // switcher behavior — matches Cmd+M and Cmd+H). When the panel is
-        // hidden, quit switcharoo itself.
+        // The status menu owns Quit Switcharoo. ⌘Q targets only the current surface.
         let quit = NSMenuItem(
-            title: "Quit",
+            title: "Close Current Window",
             action: #selector(handleQuit(_:)),
             keyEquivalent: "q")
         quit.target = self

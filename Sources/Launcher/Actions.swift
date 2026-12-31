@@ -3,6 +3,18 @@ import Carbon.HIToolbox
 import Combine
 import SwiftUI
 
+extension View {
+    func listNavigation(_ move: @escaping (Int) -> Void) -> some View {
+        self.onKeyPress(.downArrow) { move(1); return .handled }
+            .onKeyPress(.upArrow) { move(-1); return .handled }
+            .onKeyPress(keys: ["j", "k"], phases: [.down, .repeat]) { press in
+                guard press.modifiers == .control else { return .ignored }
+                move(press.key == "j" ? 1 : -1)
+                return .handled
+            }
+    }
+}
+
 struct LauncherKeycap: View {
     let text: String
     var body: some View {
@@ -168,14 +180,7 @@ struct LauncherActionsPopover: View {
             TextField("Search actions…", text: $query).textFieldStyle(.plain).font(
                 SwitcharooTypography.ui(size: 14)
             ).focused($focused)
-                .onKeyPress(.downArrow) {
-                    move(1)
-                    return .handled
-                }
-                .onKeyPress(.upArrow) {
-                    move(-1)
-                    return .handled
-                }
+                .listNavigation(move)
                 .onSubmit { if let action = actions.first(where: { $0.id == selected }) { perform(action) } }
                 .padding(.horizontal, 16).frame(height: 50)
         }.frame(width: 350).background(ToolStyle.background(scheme))
@@ -226,14 +231,7 @@ struct LauncherPinPicker: View {
         VStack(spacing: 0) {
             HStack {
                 TextField("Pin an item…", text: $query).textFieldStyle(.plain).focused($focused)
-                    .onKeyPress(.downArrow) {
-                        move(1)
-                        return .handled
-                    }
-                    .onKeyPress(.upArrow) {
-                        move(-1)
-                        return .handled
-                    }
+                    .listNavigation(move)
                     .onSubmit {
                         if let item = items.first(where: { $0.id == selected }) { model.togglePin(item.id) }
                     }

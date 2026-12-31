@@ -10,6 +10,7 @@ final class LauncherGuides {
             let panel = NSPanel(
                 contentRect: screen.visibleFrame, styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered, defer: false)
+            panel.isReleasedWhenClosed = false
             panel.isOpaque = false
             panel.backgroundColor = .clear
             panel.hasShadow = false
@@ -17,7 +18,7 @@ final class LauncherGuides {
             panel.level = NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue - 1)
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
             panel.contentView = GuideView(frame: CGRect(origin: .zero, size: screen.visibleFrame.size))
-            panel.orderFrontRegardless()
+            panel.revealWindow()
             panels.append(panel)
         }
     }
@@ -40,7 +41,7 @@ final class LauncherGuides {
         }
     }
     func hide() {
-        panels.forEach { $0.orderOut(nil) }
+        panels.forEach { panel in panel.dismissWindow { panel.close() } }
         panels.removeAll()
     }
     private final class GuideView: NSView {

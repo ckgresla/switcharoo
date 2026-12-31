@@ -4,9 +4,20 @@ import SwiftUI
 
 struct BarTime: View {
     @ObservedObject private var system = SystemTime.shared
+    var style: WidgetStyle = .standard
     var body: some View {
         TimelineView(.everyMinute) { context in
-            Text(context.date, format: .dateTime.weekday(.abbreviated).hour().minute()).environment(\.timeZone, system.zone)
+            Group {
+                switch style {
+                case .compact: Text(context.date, style: .time)
+                case .standard: Text(context.date, format: .dateTime.weekday(.abbreviated).hour().minute())
+                case .large:
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text(context.date, style: .time)
+                        Text(context.date, format: .dateTime.month().day()).font(.system(size: 10))
+                    }
+                }
+            }.environment(\.timeZone, system.zone)
                 .monospacedDigit().font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
         }
     }
@@ -31,45 +42,53 @@ struct ClockFace: View {
     @ObservedObject private var system = SystemTime.shared
     var clock: ClockWidget
     @Environment(\.colorScheme) private var scheme
+    private var layout: WidgetStyle { clock.layout }
+    private var large: Bool { layout == .large }
+    private var compact: Bool { layout == .compact }
     var body: some View {
+        let zone = clock.resolvedZone(local: system.zone)
+        let radius: CGFloat = compact ? 22 : large ? 24 : 19
         TimelineView(.everyMinute) { context in
             VStack(alignment: .leading, spacing: 3) {
                 switch clock.kind ?? .clock {
                 case .clock:
-                    Text(clock.label).font(.system(size: 13)).opacity(0.72).lineLimit(1)
-                    let style = Date.FormatStyle(date: .omitted, time: .shortened,
-                        timeZone: clock.resolvedZone(local: system.zone))
-                    TimeAnswer(value: context.date.formatted(style))
+                    if !compact { Text(clock.label).font(.system(size: 13)).opacity(0.72).lineLimit(1) }
+                    let format = Date.FormatStyle(date: .omitted, time: .shortened, timeZone: zone)
+                    if large {
+                        Text(context.date.formatted(format)).font(.system(size: 36, weight: .medium)).monospacedDigit()
+                        Text(context.date, format: .dateTime.weekday(.wide).month().day())
+                            .font(.system(size: 13)).opacity(0.72)
+                    } else { TimeAnswer(value: context.date.formatted(format)) }
                 case .date:
-                    Text(context.date, format: .dateTime.weekday(.wide)).font(.system(size: 13)).opacity(0.72)
-                    Text(context.date, format: .dateTime.month(.wide).day()).font(
-                        .system(size: 21, weight: .medium))
-                case .batteries: BatteryWidget()
-                case .timers: TimerWidget(model: .shared)
-                case .text:
-                    Text(clock.label).font(.system(size: 17, weight: .medium)).lineLimit(2)
+                    if !compact { Text(context.date, format: .dateTime.weekday(.wide)).font(.system(size: 13)).opacity(0.72) }
+                    Text(context.date, format: compact ? .dateTime.weekday().month().day() : .dateTime.month(.wide).day())
+                        .font(.system(size: compact ? 15 : large ? 29 : 21, weight: .medium))
+                    if large { Text(context.date, format: .dateTime.year()).font(.system(size: 13)).opacity(0.72) }
+                case .batteries: BatteryWidget(layout: layout)
+                case .timers: TimerWidget(model: .shared, layout: layout)
+                case .text: Text(clock.label).font(.system(size: 17, weight: .medium)).lineLimit(2)
                 }
-            }.environment(\.timeZone, clock.resolvedZone(local: system.zone))
-        }.padding(.horizontal, 18).frame(width: 204, height: 78, alignment: .leading)
+            }.lineLimit(1).minimumScaleFactor(0.65).environment(\.timeZone, zone)
+        }.padding(.horizontal, compact ? 12 : 18)
+            .frame(width: layout.size.width, height: layout.size.height, alignment: compact ? .center : .leading)
             .foregroundStyle(clock.hasBackground ? Color.primary : .white)
-            .shadow(color: clock.hasBackground ? .clear : .black.opacity(0.85), radius: 2, y: 1)
-            .background(
-                clock.hasBackground ? ToolStyle.background(scheme) : .clear, in: RoundedRectangle(cornerRadius: 19)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 19).strokeBorder(.primary.opacity(clock.hasBackground ? 0.1 : 0)))
+            .shadow(color: clock.hasBackground ? .clear : .black.opacity(0.85), radius: 1, y: 1)
+            .background(clock.hasBackground ? ToolStyle.background(scheme) : .clear, in: RoundedRectangle(cornerRadius: radius))
+            .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(.primary.opacity(clock.hasBackground ? 0.1 : 0)))
     }
 }
 
 private final class ClockPanel: NSPanel {
     let id: UUID
+    private(set) var widget: ClockWidget
     private let guides = LauncherGuides()
     private var anchor: (mouse: CGPoint, origin: CGPoint)?
     var moving: Bool { anchor != nil }
     init(_ clock: ClockWidget) {
         id = clock.id
+        widget = clock
         super.init(
-            contentRect: .init(x: 0, y: 0, width: 204, height: 78), styleMask: [.borderless, .nonactivatingPanel],
+            contentRect: .init(origin: .zero, size: clock.layout.size), styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
@@ -78,7 +97,19 @@ private final class ClockPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        contentView = NSHostingView(rootView: ClockFace(clock: clock))
+        let host = NSHostingView(rootView: ClockFace(clock: clock))
+        host.sizingOptions = []
+        contentView = host
+    }
+    func render(_ clock: ClockWidget, area: CGRect) {
+        let resized = widget.layout != clock.layout
+        if clock != widget {
+            widget = clock
+            (contentView as? NSHostingView<ClockFace>)?.rootView = ClockFace(clock: clock)
+        }
+        let target = clock.frame(in: area)
+        if target != frame { setFrame(target, display: true) }
+        if resized && presented { presentation.run(self, entering: true, style: .current) }
     }
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown {
@@ -107,6 +138,13 @@ private final class ClockPanel: NSPanel {
         } else if event.type == .rightMouseDown {
             let menu = NSMenu()
             if let widget = Workspace.shared.config.clocks.first(where: { $0.id == id }) {
+                for style in WidgetStyle.allCases {
+                    let item = menu.addItem(withTitle: style.rawValue.capitalized, action: #selector(selectStyle(_:)), keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = style
+                    item.state = widget.layout == style ? .on : .off
+                }
+                menu.addItem(.separator())
                 let background = menu.addItem(
                     withTitle: "Background", action: #selector(toggleBackground), keyEquivalent: "")
                 background.target = self
@@ -129,6 +167,10 @@ private final class ClockPanel: NSPanel {
             if let i = cfg.clocks.firstIndex(where: { $0.id == id }) { change(&cfg.clocks[i]) }
         }
     }
+    @objc private func selectStyle(_ sender: NSMenuItem) {
+        guard let style = sender.representedObject as? WidgetStyle else { return }
+        update { $0.style = style }
+    }
     @objc private func toggleBackground() { update { $0.background = !$0.hasBackground } }
     @objc private func toggleAlways() { update { $0.alwaysVisible = $0.alwaysVisible != true } }
     @objc private func removeClock() { Workspace.shared.edit { $0.clocks.removeAll { $0.id == id } } }
@@ -143,9 +185,9 @@ final class Desktop: NSObject {
         PowerLevels.shared.setVisible(Workspace.shared.config.clocks.contains { $0.kind == .batteries && $0.visible(launcher: visible) })
         for clock in Workspace.shared.config.clocks {
             if clock.visible(launcher: visible) {
-                panels[clock.id]?.orderFrontRegardless()
+                panels[clock.id]?.revealWindow()
             } else {
-                panels[clock.id]?.orderOut(nil)
+                panels[clock.id]?.dismissWindow()
             }
         }
     }
@@ -168,7 +210,7 @@ final class Desktop: NSObject {
     @objc private func reload() { DispatchQueue.main.async { Workspace.shared.reload() } }
     private func render(_ config: WorkspaceConfiguration) {
         PowerLevels.shared.setVisible(config.clocks.contains { $0.kind == .batteries && $0.visible(launcher: launcherVisible) })
-        if config.menu.isEmpty {
+        if config.visibleMenu.isEmpty {
             if let status { NSStatusBar.system.removeStatusItem(status) }
             status = nil
         } else {
@@ -176,7 +218,7 @@ final class Desktop: NSObject {
             status?.button?.image = NSImage(
                 systemSymbolName: "rectangle.2.swap", accessibilityDescription: "Switcharoo")
             let menu = NSMenu()
-            for action in config.menu {
+            for action in config.visibleMenu {
                 let item = menu.addItem(withTitle: action.label, action: #selector(run(_:)), keyEquivalent: "")
                 if action == .placements {
                     let list = NSMenu()
@@ -201,7 +243,8 @@ final class Desktop: NSObject {
             status?.menu = menu
         }
         for (id, panel) in panels where !config.clocks.contains(where: { $0.id == id }) {
-            panel.close()
+            if panel.presented { panel.dismissWindow { panel.close() } }
+            else { panel.close() }
             panels[id] = nil
         }
         for clock in config.clocks {
@@ -214,12 +257,11 @@ final class Desktop: NSObject {
             guard !panel.moving else { continue }
             let area = screen.visibleFrame
             panel.hasShadow = clock.hasBackground
-            panel.contentView = NSHostingView(rootView: ClockFace(clock: clock))
-            panel.setFrame(clock.frame(in: area), display: true)
+            panel.render(clock, area: area)
             if clock.visible(launcher: launcherVisible) {
-                panel.orderFrontRegardless()
+                panel.revealWindow()
             } else {
-                panel.orderOut(nil)
+                panel.dismissWindow()
             }
         }
     }

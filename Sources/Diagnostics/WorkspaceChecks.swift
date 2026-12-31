@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 extension App {
     /// No hotkeys, clipboard writes, microphone access, or global preferences.
@@ -38,7 +39,8 @@ extension App {
         model.resetBrowsing()
         precondition(!model.showingCommands)
         let catalogIDs = Set(matches("").map(\.id))
-        precondition(catalogIDs == ["timers", "schedule", "dictation", "settings", "calculator", "snippets", "app:/Demo.app"])
+        precondition(catalogIDs == ["timers", "dictation", "settings", "calculator", "snippets", "app:/Demo.app"])
+        precondition(matches("My Schedule").isEmpty && !store.config.visibleMenu.contains(.schedule))
         precondition(matches("appearance").isEmpty && matches("left half").isEmpty)
         precondition(!LauncherItemAction.actions(for: LauncherModel.barContext, model: model).contains { $0.id == "appearance" })
         let json = """
@@ -141,6 +143,17 @@ extension App {
         store.update(item, remove: true)
         precondition(matches("Review checklist").isEmpty)
         buildPanel()
+        final class ProbeWindow: NSWindow {
+            var closeRequests = 0
+            override func performClose(_ sender: Any?) { closeRequests += 1 }
+        }
+        let textWindow = ProbeWindow(contentRect: .init(x: 0, y: 0, width: 720, height: 640),
+            styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
+        textWindow.contentView = NSHostingView(rootView: ReaderBody(source: "# Test"))
+        handleCommandQ(in: textWindow)
+        handleCommandQ(in: nil)
+        precondition(textWindow.closeRequests == 1 && !textWindow.isVisible)
+        print("Command-Q targets only the front Text window and leaves the app running")
         let fixture = (1...31).map {
             WindowRecord(windowID: UInt32($0), pid: 10, appName: "Example", title: "Row \($0)", icon: nil)
         }
@@ -183,6 +196,7 @@ extension App {
         }
         print("Workspace routes and switcher paging passed. 1,000-item search median \(elapsed.sorted()[15]) ms")
         Task { @MainActor in
+            await self.checkWindowMotion()
             await self.offscreenSettingsChecks()
             NSApp.terminate(nil)
         }

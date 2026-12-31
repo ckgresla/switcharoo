@@ -99,7 +99,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                 let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             else { return }
             self.terminatingPids.remove(app.processIdentifier)
-            if self.panel.isVisible { self.refresh() }
+            if self.panel.presented { self.refresh() }
         }
 
         // In quick mode, releasing Command commits the current selection —
@@ -107,7 +107,7 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         // so a fast tap commits without an extra runloop hop.
         modifierMonitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged]) { [weak self] ev in
             guard let self else { return ev }
-            if self.panel.isVisible && self.quickMode
+            if self.panel.presented && self.quickMode
                 && !AppShortcuts.shared.quickModifierHeld(ev.modifierFlags)
             {
                 self.commit()
@@ -127,18 +127,9 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                 self.openPrefs(nil)
                 return nil
             }
-            guard self.panel.isVisible,
-                ev.modifierFlags.intersection(.deviceIndependentFlagsMask) == .control
-            else { return ev }
-            switch ev.charactersIgnoringModifiers {
-            case "j":
-                self.cycle(reverse: false)
-                return nil
-            case "k":
-                self.cycle(reverse: true)
-                return nil
-            default: return ev
-            }
+            guard self.panel.presented, let direction = ev.vimListMove else { return ev }
+            self.cycle(reverse: direction < 0)
+            return nil
         }
     }
 

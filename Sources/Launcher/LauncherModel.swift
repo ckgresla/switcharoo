@@ -53,7 +53,7 @@ final class LauncherModel: ObservableObject {
         case "Voice": return 614
         case "Vocabulary": return 492
         case "Shortcuts": return 330
-        case "Advanced": return 366
+        case "Advanced": return 408
         case "Search": return 370
         case "Animations": return 330
         case "Window Management": return 604
@@ -136,6 +136,7 @@ final class LauncherModel: ObservableObject {
     }
     func searchHeight(_ calculator: CalculatorModel, count: Int) -> CGFloat {
         if hasInlineResult(calculator) { return 0 }
+        if calculator.plotting { return calculator.graphHeight }
         if calculator.hasContent { return 148 }
         if !showingCommands && query.isEmpty || count == 0 && calculator.pending { return 0 }
         return CGFloat(min(8, max(1, count)) * 40 + 72)
@@ -259,7 +260,7 @@ final class LauncherModel: ObservableObject {
         let lookup = Dictionary(cachedAll.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let fallback =
             recentApps.map { "app:" + $0 } + apps.filter { running.contains($0.id) }.map { "app:" + $0.id } + [
-                "schedule", "timers",
+                "timers",
             ]
         let available = cachedAll.map(\.id)
         let quickIDs = usage.topThree(available: available, fallback: fallback)
@@ -298,9 +299,6 @@ final class LauncherModel: ObservableObject {
     private var toolResults: [LauncherResult] {
         [
             .init(
-                id: "schedule", title: "My Schedule", detail: "Calendar", symbol: "calendar",
-                keywords: "agenda meetings", action: .route(.schedule)),
-            .init(
                 id: "snippets", title: "Snippets", detail: "Writing", symbol: "text.quote",
                 keywords: "prompts saved text template", action: .route(.snippets)),
             .init(
@@ -317,7 +315,7 @@ final class LauncherModel: ObservableObject {
                 keywords: "preferences", action: .route(.settings)),
         ]
     }
-    @Published var selectedID = "schedule"
+    @Published var selectedID = ""
     @Published var route: LauncherRoute = .search
     @Published var focusGeneration = 0
     @Published var message = ""
@@ -336,7 +334,7 @@ final class LauncherModel: ObservableObject {
         addingWidget = false
         actionItem = nil
         showingPinPicker = false
-        if route == .dictation { Dictation.shared.cancel(); Dictation.shared.compact = false }
+        if route == .dictation { Dictation.shared.cancel(keepOverlay: true) }
         if !suspended {
             if route == .reader || staged { clearDocument() }
             if route.isLookup { route = .search }

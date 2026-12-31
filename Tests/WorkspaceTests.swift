@@ -7,9 +7,12 @@ import Foundation
         let store = Workspace(directory: temp)
         let initial = store.config
         var legacy = initial
+        legacy.menu = [.settings, .schedule, .timers]
+        legacy.moveMenuItem(.timers, by: -1)
+        precondition(legacy.visibleMenu == [.timers, .settings] && legacy.menu[1] == .schedule)
         legacy.sources += [.appearance, .windows, .layouts]
         let upgraded = try Workspace.decode(JSONEncoder().encode(legacy))
-        precondition(upgraded.sources == initial.sources)
+        precondition(upgraded.sources == initial.sources && upgraded.menu == legacy.menu)
         precondition(!store.addWidget(.text, label: "No new notes") && WidgetKind.allCases == [.clock, .date, .batteries, .timers])
         precondition(
             store.edit { cfg in
@@ -98,6 +101,14 @@ import Foundation
             let samples = (0...50).map { motion.progress(Double($0) / 50) }
             precondition(samples == samples.sorted())
         }
+        precondition(saved.clocks[0].layout == .standard)
+        for style in WidgetStyle.allCases {
+            precondition(store.edit { $0.clocks[0].style = style })
+            let stored = Workspace(directory: temp).config.clocks[0]
+            precondition(stored.layout == style && stored.frame(in: area).size == style.size)
+            precondition(area.contains(stored.frame(in: area)))
+        }
+        precondition(store.edit { $0.clocks[0].style = nil })
         var occupied = [bar] + saved.clocks.map { $0.frame(in: area) }
         for kind in WidgetKind.allCases {
             precondition(store.addWidget(kind, label: "Test", display: 4, area: area, avoiding: bar))

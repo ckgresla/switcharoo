@@ -82,7 +82,7 @@ final class WindowManager: NSObject, ObservableObject {
     }
     func target() -> WMTarget? {
         if LauncherController.shared.isVisible { return LauncherController.shared.actionTarget }
-        if let app = NSApp.delegate as? App, app.panel?.isVisible == true,
+        if let app = NSApp.delegate as? App, app.panel?.presented == true,
             app.selected >= 0, app.selected < app.rows.count, app.rows[app.selected].commandID == nil
         {
             let r = app.rows[app.selected]
@@ -164,11 +164,11 @@ final class WindowManager: NSObject, ObservableObject {
         background.addSubview(label)
         panel.contentView = background
         panel.setFrameOrigin(.init(x: screen.visibleFrame.midX - 220, y: screen.visibleFrame.minY + 80))
-        panel.orderFrontRegardless()
+        panel.revealWindow()
         feedbackGeneration += 1
         let generation = feedbackGeneration
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-            if self?.feedbackGeneration == generation { self?.feedbackPanel?.orderOut(nil) }
+            if self?.feedbackGeneration == generation { self?.feedbackPanel?.dismissWindow() }
         }
     }
     func save(_ draft: WMConfiguration) throws {

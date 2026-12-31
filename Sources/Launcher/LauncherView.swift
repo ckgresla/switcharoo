@@ -39,13 +39,13 @@ struct LauncherView: View {
                 case .search:
                     if model.expandsUpward {
                         if hasSearchContent {
-                            searchContent
+                            searchContent.transition(motion.transition)
                         }
                     }
                     composer
                     if !model.expandsUpward {
                         if hasSearchContent {
-                            searchContent
+                            searchContent.transition(motion.transition)
                         }
                     }
                 case .settings:
@@ -63,11 +63,11 @@ struct LauncherView: View {
                 case .lookup(let lookup): LookupPage(lookup: lookup, back: model.back)
                 case .schedule: LauncherScheduleContent(preview: preview)
                 case .timers: LauncherTimersContent(preview: preview)
-                case .calculator: CalculatorWorkspaceView(initialQuery: model.query)
+                case .calculator: CalculatorWorkspaceView(calculator: calculator, query: $model.query)
                 case .reader: ReaderPage(model: model)
                 case .snippets: SnippetPage(model: model)
                 case .dictation:
-                    DictationPage(launcher: model).onAppear { if !preview { Dictation.shared.scan() } }
+                    DictationPage(launcher: model).onAppear { if !preview && !Dictation.shared.compact { Dictation.shared.scan() } }
                 }
             }.transition(motion.transition)
         }.frame(maxWidth: .infinity, maxHeight: .infinity).font(SwitcharooTypography.ui(size: 14)).background(
@@ -82,6 +82,8 @@ struct LauncherView: View {
         .tint(ToolStyle.accent(scheme))
         .animation(motion.animation, value: model.route)
         .animation(motion.animation, value: model.editingLayout)
+        .animation(motion.animation, value: calculator.plotting)
+        .animation(motion.animation, value: model.showingCommands)
         .transaction {
             if motion == .instant {
                 $0.disablesAnimations = true
@@ -119,10 +121,14 @@ struct LauncherView: View {
         model.searchHeight(calculator, count: (!model.showingCommands && model.query.isEmpty) || calculator.hasContent ? 0 : results.count) > 0
     }
     @ViewBuilder private var searchContent: some View {
-        if calculator.hasContent {
+        if calculator.plotting {
+            ScrollView {
+                PlotResult(model: calculator.graph, query: $model.query, expand: { model.navigate(.calculator) })
+            }
+        } else if calculator.hasContent {
             ScrollView {
                 CalculatorAnswerView(
-                    model: calculator, openGraph: { model.navigate(.calculator) },
+                    model: calculator,
                     replaceQuery: { model.query = $0 })
             }
         } else {
@@ -329,7 +335,7 @@ struct LauncherView: View {
                 if workspace.config.showTimers == true {
                     ActiveTimerButton(model: preview ? LauncherDiagnostics.timers : .shared) { model.navigate(.timers) }
                 }
-                if workspace.config.showTime { BarTime().fixedSize() }
+                if workspace.config.showTime { BarTime(style: workspace.config.barClockStyle ?? .standard).fixedSize() }
                 if model.showingCommands {
                     Button { model.navigate(.settings) } label: {
                         Image(systemName: "gearshape").font(.system(size: 18))
@@ -349,6 +355,10 @@ struct LauncherView: View {
     private func chooseSelected() {
         if model.staged || mode == .web || mode == .google, let item = results.first {
             model.choose(item)
+            return
+        }
+        if calculator.plotting || PlotInput(model.calculatorQuery) != nil {
+            model.navigate(.calculator)
             return
         }
         if calculator.hasContent {

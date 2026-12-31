@@ -4,13 +4,14 @@ import SwiftUI
 private struct InputLevel: View {
     @ObservedObject var voice: Dictation
     var preview = false
+    var small = false
     @State private var levels = Array(repeating: 0.0, count: 28)
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1.0 / 24)) { tick in
-            HStack(spacing: 2.5) {
+            HStack(spacing: small ? 2 : 2.5) {
                 ForEach(levels.indices, id: \.self) { i in
                     let level = preview ? abs(sin(Double(i) * 0.32) * cos(Double(i) * 1.73)) : levels[i]
-                    Capsule().frame(width: 2.7, height: 3 + 26 * sqrt(level))
+                    Capsule().frame(width: small ? 2 : 2.7, height: 3 + (small ? 16 : 26) * sqrt(level))
                 }
             }.frame(height: 34).onChange(of: tick.date) { _, _ in
                 levels.removeFirst()
@@ -25,47 +26,31 @@ struct CompactVoice: View {
     var sample: String?
     private var live: Bool { preview ? sample != nil : voice.showsLiveText }
     private var line: String { sample ?? voice.liveText }
-    private var finalizing: Bool { voice.phase == .decoding && !preview }
+    var working = false
     var body: some View {
-        HStack(spacing: 14) {
-            QuietIcon(name: "xmark", title: "Cancel recording") {
-                LauncherController.shared.dismiss(restoreFocus: true)
-            }
-            if voice.phase == .recording || preview || (live && finalizing) {
-                Button(action: voice.togglePreview) {
-                    Group {
-                        if live {
-                            Text(line.isEmpty ? (finalizing ? "Transcribing…" : "Listening…") : line)
-                                .font(.system(size: 16)).lineSpacing(2).lineLimit(2).truncationMode(.head)
-                                .foregroundStyle(line.isEmpty ? Color.secondary : .primary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityLabel("Live text").accessibilityValue(line)
-                        } else {
-                            InputLevel(voice: voice, preview: preview)
-                        }
-                    }.frame(height: 42).contentShape(Rectangle())
-                }.buttonStyle(.plain).disabled(finalizing)
-                    .help(live ? "Show waveform" : "Show live text")
-                    .accessibilityLabel(live ? "Show waveform" : "Show live text")
-                if preview {
-                    Text("0:12").monospacedDigit()
-                } else {
-                    Text(voice.started, style: .timer).monospacedDigit().fixedSize()
-                }
-                if finalizing {
-                    ProgressView().controlSize(.small).frame(width: 34, height: 34)
-                } else {
-                    QuietIcon(name: "checkmark", title: "Stop and insert", prominent: true) {
-                        voice.finish(insert: true)
-                    }.keyboardShortcut(.return, modifiers: [])
+        Group {
+            if working || (voice.phase == .decoding && !preview) {
+                HStack(spacing: 9) {
+                    ProgressView().controlSize(.small)
+                    Text("Transcribing…").font(.system(size: 13, weight: .medium))
                 }
             } else {
-                ProgressView().controlSize(.small)
-                Text(voice.phase == .decoding ? "Transcribing…" : "Preparing…").frame(
-                    width: 172, alignment: .leading)
+                Button(action: voice.togglePreview) {
+                    VStack(spacing: 0) {
+                        if live {
+                            Text(line.isEmpty ? "Listening…" : line)
+                                .font(.system(size: 15)).lineSpacing(2).lineLimit(3).truncationMode(.head)
+                                .foregroundStyle(line.isEmpty ? Color.secondary : .primary)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                                .padding(.horizontal, 18).padding(.top, 12)
+                        }
+                        InputLevel(voice: voice, preview: preview, small: true).frame(height: 40)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityLabel(live ? "Show waveform" : "Show live text")
+                    .accessibilityValue(line)
             }
-        }.padding(.horizontal, live ? 16 : 0).font(.system(size: 14, weight: .medium)).frame(
-            maxWidth: .infinity, maxHeight: .infinity)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -143,7 +128,7 @@ struct DictationPage: View {
             if !voice.issue.isEmpty { Text(voice.issue).font(.system(size: 13)).textSelection(.enabled) }
             HStack(spacing: 10) {
                 if voice.phase == .recording {
-                    Button("Cancel", action: voice.cancel)
+                    Button("Cancel") { voice.cancel() }
                     Spacer()
                     Button("Stop and review") { voice.finish() }.keyboardShortcut(.return, modifiers: [])
                         .buttonStyle(ToolButton(prominent: true))
