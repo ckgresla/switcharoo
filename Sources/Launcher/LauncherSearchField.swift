@@ -9,6 +9,7 @@ struct LauncherSearchField: NSViewRepresentable {
     let submit: (NSEvent.ModifierFlags) -> Void
     let escape: () -> Void
     var filtering = false
+    var adjust: ((Int) -> Bool)? = nil
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> SearchField {
         let field = SearchField(frame: .zero)
@@ -56,6 +57,8 @@ struct LauncherSearchField: NSViewRepresentable {
         }
         func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
             switch command {
+            case #selector(NSResponder.moveLeft(_:)): return parent.adjust?(-1) ?? false
+            case #selector(NSResponder.moveRight(_:)): return parent.adjust?(1) ?? false
             case #selector(NSResponder.moveDown(_:)):
                 parent.move(1)
                 return true

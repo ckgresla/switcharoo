@@ -3,6 +3,7 @@ import SwiftUI
 
 /// Renders both existing switcher modes from the same sample rows and production view.
 enum LauncherDiagnostics {
+    static let timers = CountdownModel.sample()
     /// Documentation captures use production views offscreen, with sample data and
     /// isolated launcher preferences. No hotkeys, calendar access, or focus changes.
     static func renderReadme() {
@@ -23,11 +24,34 @@ enum LauncherDiagnostics {
                 model: model, catalog: .shared, manager: .shared, calculator: calculator, preview: true))
         panel.contentView = view
         Task { @MainActor in
-            @MainActor func capture(_ name: String, _ height: CGFloat = 600, dark: Bool = false) async {
+            @MainActor func component<V: View>(_ name: String, _ body: V, width: CGFloat, height: CGFloat) async {
+                let host = NSHostingView(rootView: body)
+                let surface = NSPanel(
+                    contentRect: CGRect(x: 0, y: 0, width: width, height: height), styleMask: [.borderless],
+                    backing: .buffered, defer: false)
+                surface.appearance = NSAppearance(named: .aqua)
+                surface.isOpaque = false
+                surface.backgroundColor = .clear
+                surface.contentView = host
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                host.layoutSubtreeIfNeeded()
+                precondition(!surface.isVisible)
+                guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+                    fatalError("No sample surface")
+                }
+                host.cacheDisplay(in: host.bounds, to: rep)
+                try! rep.representation(using: .png, properties: [:])!.write(
+                    to: URL(fileURLWithPath: "/tmp/switcharoo-readme-" + name + ".png"))
+            }
+            @MainActor func capture(
+                _ name: String, _ height: CGFloat = 600, dark: Bool = false, fast: Bool = false
+            ) async {
                 panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                let width: CGFloat = [.search, .settings, .dictation].contains(model.route) ? 600 : 700
+                let width: CGFloat =
+                    [.search, .settings, .dictation, .snippets, .timers].contains(model.route) ? 600 : 700
                 panel.setContentSize(.init(width: width, height: height))
-                try? await Task.sleep(nanoseconds: 300_000_000)
+                try? await Task.sleep(nanoseconds: fast ? 38_000_000 : 330_000_000)
+                precondition(!panel.isVisible)
                 view.layoutSubtreeIfNeeded()
                 guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
                 view.cacheDisplay(in: view.bounds, to: rep)
@@ -60,6 +84,19 @@ enum LauncherDiagnostics {
             model.navigate(.settings)
             await capture("settings", model.settingsHeight)
             await capture("settings-dark", model.settingsHeight, dark: true)
+            for motion in PanelMotion.allCases {
+                Workspace.shared.edit { $0.motion = motion }
+                await capture("motion-" + motion.rawValue, model.settingsHeight)
+            }
+            Workspace.shared.edit { $0.motion = .smooth }
+            await capture("radius-default", model.settingsHeight)
+            for r in stride(from: 25, through: 7, by: -1) {
+                Workspace.shared.previewRadius = Double(r)
+                await capture("radius-" + String(r), model.settingsHeight, fast: true)
+            }
+            Workspace.shared.setRadius(7)
+            await capture("radius-flat", model.settingsHeight)
+            Workspace.shared.usePreset(.rounded)
             Dictation.shared.scan()
             model.openSection("Voice")
             await capture("voice-settings", model.settingsHeight)
@@ -72,16 +109,30 @@ enum LauncherDiagnostics {
             model.settingsSection = "Menu bar"
             await capture("menu", model.settingsHeight)
             model.openSection("Layout")
-            Workspace.shared.addWidget(.clock, label: "London", zone: "Europe/London")
-            Workspace.shared.addWidget(.date)
-            Workspace.shared.edit { cfg in
-                cfg.clocks[0].x = 0.18
-                cfg.clocks[0].y = 0.28
-                cfg.clocks[1].x = 0.82
-                cfg.clocks[1].y = 0.28
-                cfg.clocks[1].background = false
+            await capture("layout", 72)
+            Workspace.shared.setRadius(9)
+            await capture("layout-flat", 72)
+            for r in 9...32 {
+                Workspace.shared.previewRadius = Double(r)
+                await capture("grip-" + String(r), 72, fast: true)
             }
-            await capture("layout", 550)
+            Workspace.shared.setRadius(32)
+            await capture("layout-round", 72)
+            model.navigate(.search)
+            await capture("bar-round", 72)
+            model.navigate(.settings)
+            Workspace.shared.usePreset(.rounded)
+            await component(
+                "picker", WidgetComposer(close: {}).background(.white, in: RoundedRectangle(cornerRadius: 19)),
+                width: 316, height: 254)
+            await component(
+                "clock", ClockFace(clock: ClockWidget(zone: "Europe/London", label: "London", kind: .clock)),
+                width: 204, height: 78)
+            await component(
+                "date",
+                ClockFace(
+                    clock: ClockWidget(zone: "Europe/London", label: "Date", kind: .date, background: false)),
+                width: 204, height: 78)
             model.settingsSection = "Shortcuts"
             await capture("shortcuts", model.settingsHeight)
             model.navigate(.windowControls)
@@ -113,14 +164,24 @@ enum LauncherDiagnostics {
                 text:
                     "Turn the notes below into a short recap.\n\nStart with decisions. Group the next steps by owner, and finish with any open questions."
             )
+            let style = Snippet(title: "Writing style", text: "Use plain language and short paragraphs.")
             Workspace.shared.update(
-                Snippet(title: "Writing style", text: "Use plain language and short paragraphs."))
+                Snippet(
+                    title: "Code review",
+                    text: "Check for regressions and missing tests. Put the most important finding first."))
+            Workspace.shared.update(style)
             Workspace.shared.update(snippet)
             model.draft = snippet
             model.navigate(.snippets)
-            await capture("snippets")
-            model.draft.text += "\n\nUse plain language and short paragraphs."
-            await capture("combined")
+            await capture("snippets", 430)
+            model.snippetEditor = true
+            await capture("writing", 430)
+            model.snippetPicker = true
+            await capture("append", 430)
+            model.appendSnippet(style)
+            await capture("combined", 430)
+            Workspace.shared.update(model.draft)
+            await capture("saved", 430)
             Dictation.shared.scan()
             model.navigate(.dictation)
             await capture("voice", 400)
@@ -129,7 +190,22 @@ enum LauncherDiagnostics {
             model.navigate(.schedule)
             await capture("schedule")
             model.navigate(.timers)
-            await capture("timers", dark: true)
+            await capture("timers-light", 394)
+            await capture("timers", 394, dark: true)
+            timers.creating = true
+            timers.draftName = "Read"
+            await capture("new-timer", 394, dark: true)
+            timers.draftDuration = "15:00"
+            await capture("duration", 394, dark: true)
+            timers.creating = false
+            timers.now = timers.now.addingTimeInterval(1)
+            await capture("tick", 394, dark: true)
+            if let first = timers.timers.first {
+                timers.pause(first.id)
+                await capture("paused", 394, dark: true)
+            }
+            precondition(timers.add(name: "Read", minutes: 15))
+            await capture("started", 394, dark: true)
             model.settingsSection = "General"
             model.navigate(.settings)
             await capture("dark", model.settingsHeight, dark: true)

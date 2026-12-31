@@ -36,7 +36,6 @@ struct CalculatorAnswerView: View {
                         .disabled(!model.canCopy).buttonStyle(LauncherHoverStyle()).help("Swap units")
                     }
                 }.padding(.horizontal, 24).frame(height: 101)
-                Divider()
                 HStack(spacing: 10) {
                     if let openGraph {
                         Button {

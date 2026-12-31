@@ -45,7 +45,83 @@ final class LauncherController: NSObject, NSWindowDelegate {
     }()
     private(set) var actionTarget: WMTarget?
     private(set) var hotkeyIssue: String?
-    var isVisible: Bool { panel?.isVisible == true }
+    private var resizeTimer: Timer?
+    private var resizeTarget: CGRect?
+    private var fadeTimer: Timer?
+    private var closing = false
+    var isVisible: Bool { panel?.isVisible == true && !closing }
+    private var motion: PanelMotion { demo ? .instant : .current }
+
+    private func fade(_ panel: NSPanel, to alpha: CGFloat) {
+        fadeTimer?.invalidate()
+        let start = CACurrentMediaTime()
+        let initial = panel.alphaValue
+        let seconds = min(motion.duration, alpha == 0 ? 0.095 : 0.14)
+        closing = alpha == 0
+        panel.ignoresMouseEvents = closing
+        func complete() {
+            if alpha == 0 { panel.orderOut(nil) }
+            panel.alphaValue = 1
+            panel.ignoresMouseEvents = false
+            closing = false
+        }
+        guard seconds > 0 else {
+            complete()
+            return
+        }
+        let timer = Timer(timeInterval: 1 / 90, repeats: true) { tick in
+            let t = (CACurrentMediaTime() - start) / seconds
+            if t >= 1 {
+                tick.invalidate()
+                complete()
+                return
+            }
+            panel.alphaValue = initial + (alpha - initial) * (1 - pow(1 - t, 3))
+        }
+        fadeTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+    private func stopResizing() {
+        resizeTimer?.invalidate()
+        resizeTimer = nil
+        resizeTarget = nil
+    }
+    private func setPanelFrame(_ frame: CGRect, panel: NSPanel) {
+        let style = motion
+        let animate = isVisible && !dragging && style != .instant && style != .fade
+        if animate && resizeTarget == frame { return }
+        stopResizing()
+        let from = panel.frame
+        guard from != frame else { return }
+        guard animate else {
+            panel.setFrame(frame, display: true)
+            return
+        }
+        resizeTarget = frame
+        let start = CACurrentMediaTime()
+        let duration = model.route == .search && frame.height > 72 ? 0.105 : style.duration
+        let timer = Timer(timeInterval: 1 / 90, repeats: true) { [weak self, weak panel] tick in
+            guard let self, let panel else {
+                tick.invalidate()
+                return
+            }
+            let t = (CACurrentMediaTime() - start) / duration
+            if t >= 1 {
+                self.stopResizing()
+                panel.setFrame(frame, display: true)
+            } else {
+                let f = style.progress(t)
+                func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { (a + (b - a) * f).rounded() }
+                let step = CGRect(
+                    x: mix(from.minX, frame.minX), y: mix(from.minY, frame.minY),
+                    width: mix(from.width, frame.width), height: mix(from.height, frame.height))
+                panel.setFrame(step, display: true)
+            }
+        }
+        resizeTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
     override init() {
         super.init()
         model.didChangeRoute = { [weak self] in
@@ -129,7 +205,13 @@ final class LauncherController: NSObject, NSWindowDelegate {
     @objc func toggle() { if isVisible { dismiss(restoreFocus: true) } else { show() } }
     func show(_ route: LauncherRoute = .search, preview: Bool = false) {
         let start = CACurrentMediaTime()
-        if !isVisible {
+        let opening = !isVisible
+        if opening {
+            if closing {
+                fadeTimer?.invalidate()
+                panel?.orderOut(nil)
+                closing = false
+            }
             // Keep the search session across dismissals. Refresh a calculation
             // without removing its last answer (notably dates and live rates).
             if calculator.hasContent || calculator.pending {
@@ -153,6 +235,10 @@ final class LauncherController: NSObject, NSWindowDelegate {
         let beforeOrder = CACurrentMediaTime()
         NSApp.activate(ignoringOtherApps: true)
         if !preview { Desktop.shared.setLauncherVisible(true) }
+        if opening, let panel {
+            panel.alphaValue = motion == .instant ? 1 : 0
+            fade(panel, to: 1)
+        }
         panel?.makeKeyAndOrderFront(nil)
         let afterOrder = CACurrentMediaTime()
         panel?.contentView?.layoutSubtreeIfNeeded()
@@ -195,10 +281,13 @@ final class LauncherController: NSObject, NSWindowDelegate {
             panel.contentView = LauncherHostingView(
                 rootView: LauncherView(
                     model: model, catalog: .shared, manager: .shared, calculator: calculator, preview: preview))
+            (panel.contentView as? LauncherHostingView)?.sizingOptions = []
             self.panel = panel
         }
     }
     func dismiss(restoreFocus: Bool = false) {
+        guard !closing else { return }
+        model.addingWidget = false
         model.actionItem = nil
         model.showingPinPicker = false
         if model.route == .dictation { Dictation.shared.cancel() }
@@ -206,7 +295,8 @@ final class LauncherController: NSObject, NSWindowDelegate {
         calculator.suspendClock()
         finishDrag()
         if restoreFocus { previousFocus.restore() }
-        panel?.orderOut(nil)
+        stopResizing()
+        if let panel { fade(panel, to: 0) }
         if !demo { Desktop.shared.setLauncherVisible(false) }
         if Workspace.shared.config.clearOnDismiss == true { model.clearSubmittedQuery() }
     }
@@ -214,7 +304,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         // Menus, permission prompts and expanded windows can temporarily own
         // focus inside this app. Only dismiss for an actual app switch.
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.isVisible, !NSApp.isActive else { return }
+            guard let self, self.isVisible, !self.model.editingLayout, !NSApp.isActive else { return }
             self.dismiss()
         }
     }
@@ -238,6 +328,8 @@ final class LauncherController: NSObject, NSWindowDelegate {
         case .search: preferred = barSize.height + model.searchHeight(calculator, count: count)
         case .settings: preferred = model.settingsHeight
         case .dictation: preferred = 400
+        case .timers: preferred = 394
+        case .snippets: preferred = 430
         default: preferred = 600
         }
         let anchor: CGRect
@@ -256,17 +348,13 @@ final class LauncherController: NSObject, NSWindowDelegate {
             // A tall editor can borrow space across the anchor. Returning always restores the exact bar.
             frame.size.height = preferred
             if !expansion.upward { frame.origin.y = expansion.bar.maxY - preferred }
-            if model.route != .settings && model.route != .dictation {
+            if ![.settings, .dictation, .snippets, .timers].contains(model.route) {
                 frame.origin.x = anchor.midX - 350
                 frame.size.width = 700
             }
             frame = LauncherPlacement.clamp(frame, to: screen.visibleFrame)
         }
-        if panel.frame != frame {
-            settingFrame = true
-            panel.setFrame(frame, display: true, animate: false)
-            settingFrame = false
-        }
+        setPanelFrame(frame, panel: panel)
     }
     private static func displayID(_ screen: NSScreen) -> UInt32 {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
@@ -274,6 +362,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
     func dragBody(translation: CGSize) {
         guard let panel else { return }
         if dragOrigin == nil {
+            stopResizing()
             dragging = true
             let mouse = NSEvent.mouseLocation
             dragOrigin = (CGPoint(x: mouse.x - translation.width, y: mouse.y + translation.height), panel.frame)

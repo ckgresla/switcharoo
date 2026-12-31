@@ -8,7 +8,7 @@ extension App {
         model.query = "unfinished"
         model.navigate(.settings)
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 612), styleMask: .borderless, backing: .buffered,
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: model.settingsHeight), styleMask: .borderless, backing: .buffered,
             defer: false)
         let host = NSHostingView(rootView: SwitcharooSettingsView(model: model))
         panel.contentView = host
@@ -39,6 +39,22 @@ extension App {
             precondition(delegate.control(field, textView: NSTextView(), doCommandBy: selector))
         }
         await settle()
+        command(#selector(NSResponder.moveDown(_:)))
+        await settle()
+        command(#selector(NSResponder.moveRight(_:)))
+        await settle()
+        precondition(Workspace.shared.config.motion == .glide)
+        command(#selector(NSResponder.moveLeft(_:)))
+        await settle()
+        command(#selector(NSResponder.moveDown(_:)))
+        await settle()
+        let original = Workspace.shared.currentRadius
+        command(#selector(NSResponder.moveLeft(_:)))
+        await settle()
+        precondition(Workspace.shared.currentRadius == original - 1)
+        command(#selector(NSResponder.moveRight(_:)))
+        await settle()
+        precondition(Workspace.shared.currentRadius == original)
         type("search")
         await settle()
         command(#selector(NSResponder.moveDown(_:)))

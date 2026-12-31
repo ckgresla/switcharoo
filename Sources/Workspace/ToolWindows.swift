@@ -66,14 +66,14 @@ final class ToolWindowHost: NSObject, NSWindowDelegate {
             window = existing
         } else {
             window = NSWindow(
-                contentRect: .init(x: 0, y: 0, width: 940, height: 740),
+                contentRect: .init(x: 0, y: 0, width: tool == .timer ? 600 : 940, height: tool == .timer ? 410 : 740),
                 styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                 backing: .buffered, defer: false)
             window.title = tool.title
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
             window.isReleasedWhenClosed = false
-            window.minSize = .init(width: 640, height: 500)
+            window.minSize = tool == .timer ? .init(width: 530, height: 390) : .init(width: 640, height: 500)
             window.collectionBehavior = [.fullScreenPrimary]
             if !preview { window.setFrameAutosaveName("Switcharoo.tool.\(tool.id)") }
             window.delegate = self

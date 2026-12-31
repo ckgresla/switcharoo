@@ -11,6 +11,21 @@ struct BarTime: View {
     }
 }
 
+struct TimeAnswer: View {
+    let value: String
+    var body: some View {
+        let parts = value.split(whereSeparator: \.isWhitespace)
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            if parts.count == 2 && parts[1].allSatisfy(\.isLetter) {
+                Text(parts[0])
+                Text(parts[1]).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+            } else {
+                Text(value)
+            }
+        }.font(.system(size: 22, weight: .medium)).monospacedDigit().fixedSize()
+    }
+}
+
 struct ClockFace: View {
     var clock: ClockWidget
     @Environment(\.colorScheme) private var scheme
@@ -20,8 +35,9 @@ struct ClockFace: View {
                 switch clock.kind ?? .clock {
                 case .clock:
                     Text(clock.label).font(.system(size: 13)).opacity(0.72).lineLimit(1)
-                    Text(context.date, format: .dateTime.hour().minute())
-                        .font(.system(size: 23, weight: .medium)).monospacedDigit()
+                    let style = Date.FormatStyle(date: .omitted, time: .shortened,
+                        timeZone: TimeZone(identifier: clock.zone) ?? .current)
+                    TimeAnswer(value: context.date.formatted(style))
                 case .date:
                     Text(context.date, format: .dateTime.weekday(.wide)).font(.system(size: 13)).opacity(0.72)
                     Text(context.date, format: .dateTime.month(.wide).day()).font(
@@ -82,6 +98,17 @@ private final class ClockPanel: NSPanel {
             }
         } else if event.type == .rightMouseDown {
             let menu = NSMenu()
+            if let widget = Workspace.shared.config.clocks.first(where: { $0.id == id }) {
+                let background = menu.addItem(
+                    withTitle: "Background", action: #selector(toggleBackground), keyEquivalent: "")
+                background.target = self
+                background.state = widget.hasBackground ? .on : .off
+                let always = menu.addItem(
+                    withTitle: "Always show", action: #selector(toggleAlways), keyEquivalent: "")
+                always.target = self
+                always.state = widget.alwaysVisible == true ? .on : .off
+                menu.addItem(.separator())
+            }
             menu.addItem(withTitle: "Remove Widget", action: #selector(removeClock), keyEquivalent: "").target =
                 self
             NSMenu.popUpContextMenu(menu, with: event, for: contentView!)
@@ -89,6 +116,13 @@ private final class ClockPanel: NSPanel {
             super.sendEvent(event)
         }
     }
+    private func update(_ change: (inout ClockWidget) -> Void) {
+        Workspace.shared.edit { cfg in
+            if let i = cfg.clocks.firstIndex(where: { $0.id == id }) { change(&cfg.clocks[i]) }
+        }
+    }
+    @objc private func toggleBackground() { update { $0.background = !$0.hasBackground } }
+    @objc private func toggleAlways() { update { $0.alwaysVisible = $0.alwaysVisible != true } }
     @objc private func removeClock() { Workspace.shared.edit { $0.clocks.removeAll { $0.id == id } } }
 }
 

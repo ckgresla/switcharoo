@@ -67,3 +67,24 @@ struct CountdownCollection: Codable, Equatable {
         return finished
     }
 }
+
+enum TimerDuration {
+    // An unqualified number is minutes. Also accept m:ss and h:mm:ss.
+    static func seconds(_ input: String) -> TimeInterval? {
+        let parts = input.trimmingCharacters(in: .whitespacesAndNewlines).split(
+            separator: ":", omittingEmptySubsequences: false)
+        guard (1...3).contains(parts.count),
+            parts.allSatisfy({ !$0.isEmpty && $0.count <= 5 && $0.allSatisfy(\.isNumber) })
+        else { return nil }
+        let fields = parts.compactMap { Int($0) }
+        guard fields.count == parts.count, fields.dropFirst().allSatisfy({ $0 < 60 }) else { return nil }
+        let total = fields.count == 1 ? fields[0] * 60 : fields.reduce(0) { $0 * 60 + $1 }
+        return (1...86400).contains(total) ? Double(total) : nil
+    }
+    static func display(_ seconds: TimeInterval) -> String {
+        let n = Int(ceil(max(0, seconds)))
+        return n >= 3600
+            ? String(format: "%d:%02d:%02d", n / 3600, n / 60 % 60, n % 60)
+            : String(format: "%02d:%02d", n / 60, n % 60)
+    }
+}

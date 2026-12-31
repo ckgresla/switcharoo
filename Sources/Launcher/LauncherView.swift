@@ -26,47 +26,62 @@ struct LauncherView: View {
         model.results(apps: catalog.applications, config: manager.configuration)
     }
     var body: some View {
+        let motion = PanelMotion.current
         VStack(spacing: 0) {
-            if model.route != .settings && model.route != .search && model.route != .windowControls
-                && model.route != .schedule
-                && model.route != .timers
-            {
-                PanelHeader(model.route.title, back: model.back) { EmptyView() }
-                Divider()
-            }
-            switch model.route {
-            case .search:
-                if model.expandsUpward {
-                    if hasSearchContent {
-                        searchContent
-                        Divider()
-                    }
+            Group {
+                if model.route != .settings && model.route != .search && model.route != .windowControls
+                    && model.route != .schedule
+                    && model.route != .timers && model.route != .snippets
+                {
+                    PanelHeader(model.route.title, back: model.back) { EmptyView() }
                 }
-                composer
-                if !model.expandsUpward {
-                    if hasSearchContent {
-                        Divider()
-                        searchContent
+                switch model.route {
+                case .search:
+                    if model.expandsUpward {
+                        if hasSearchContent {
+                            searchContent
+                        }
                     }
+                    composer
+                    if !model.expandsUpward {
+                        if hasSearchContent {
+                            searchContent
+                        }
+                    }
+                case .settings:
+                    if model.editingLayout {
+                        LayoutEditor(model: model)
+                    } else {
+                        SwitcharooSettingsView(model: model)
+                    }
+                case .schedule: LauncherScheduleContent(preview: preview)
+                case .timers: LauncherTimersContent(preview: preview)
+                case .calculator: CalculatorWorkspaceView(initialQuery: model.query)
+                case .reader: ReaderPage(model: model)
+                case .snippets: SnippetPage(model: model)
+                case .dictation:
+                    DictationPage(launcher: model).onAppear { if !preview { Dictation.shared.scan() } }
+                case .windowControls: WMPreferencesView(manager: manager, embedded: true, onBack: { model.back() })
                 }
-            case .settings: SwitcharooSettingsView(model: model)
-            case .schedule: LauncherScheduleContent(preview: preview)
-            case .timers: LauncherTimersContent(preview: preview)
-            case .calculator: CalculatorWorkspaceView(initialQuery: model.query)
-            case .reader: ReaderPage(model: model)
-            case .snippets: SnippetPage(model: model)
-            case .dictation: DictationPage(launcher: model).onAppear { if !preview { Dictation.shared.scan() } }
-            case .windowControls: WMPreferencesView(manager: manager, embedded: true, onBack: { model.back() })
-            }
-        }.font(SwitcharooTypography.ui(size: 14)).background(ToolStyle.background(scheme)).clipShape(
-            RoundedRectangle(cornerRadius: (workspace.config.corners ?? .rounded).radius, style: .continuous)
+            }.transition(motion.transition)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).font(SwitcharooTypography.ui(size: 14)).background(
+            ToolStyle.background(scheme)
+        ).clipShape(
+            RoundedRectangle(cornerRadius: workspace.currentRadius, style: .continuous)
         )
         .overlay {
-            RoundedRectangle(cornerRadius: (workspace.config.corners ?? .rounded).radius, style: .continuous)
+            RoundedRectangle(cornerRadius: workspace.currentRadius, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
         }
         .tint(ToolStyle.accent(scheme))
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: model.route)
+        .animation(motion.animation, value: model.route)
+        .animation(motion.animation, value: model.editingLayout)
+        .transaction {
+            if motion == .instant {
+                $0.disablesAnimations = true
+                $0.animation = nil
+            }
+        }
         .onChange(of: model.query) { _, _ in updateSearch() }
         .onChange(of: workspace.config.sources) { _, _ in updateSearch() }
         .onChange(of: workspace.snippets) { _, _ in updateSearch() }
@@ -181,7 +196,6 @@ struct LauncherView: View {
                     // Keep this outside the scrolling content: scrollTo must not remove the inset.
                     .padding(.vertical, 16)
             }
-            Divider()
             HStack(spacing: 10) {
                 Spacer()
                 Text(selectedPrimaryTitle).foregroundStyle(.secondary)
@@ -234,11 +248,21 @@ struct LauncherView: View {
                     }
                 }
             }.frame(width: 22, height: 22)
+        } else if mode == .web {
+            Canvas { context, _ in
+                let stroke = GraphicsContext.Shading.color(.primary)
+                var p = Path(ellipseIn: CGRect(x: 1.5, y: 1.5, width: 19, height: 19))
+                p.addEllipse(in: CGRect(x: 6.8, y: 1.5, width: 8.4, height: 19))
+                p.move(to: CGPoint(x: 1.5, y: 11))
+                p.addLine(to: CGPoint(x: 20.5, y: 11))
+                context.stroke(p, with: stroke, lineWidth: 1.4)
+            }.frame(width: 22, height: 22)
         } else {
-            Image(systemName: mode == .document ? "doc.text" : mode == .web ? "globe" : "magnifyingglass")
+            Image(systemName: mode == .document ? "doc.text" : "magnifyingglass")
                 .font(.system(size: 21, weight: .regular))
         }
     }
+    private var motionFeedback: Animation? { PanelMotion.current.feedback }
     private var composer: some View {
         HStack(spacing: 12) {
             Button {
@@ -253,7 +277,7 @@ struct LauncherView: View {
             } label: {
                 indicator.id(mode).transition(.opacity).frame(width: 30, height: 34)
                     .foregroundStyle(.primary.opacity(0.72))
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: mode)
+                    .animation(motionFeedback, value: mode)
             }.buttonStyle(LauncherHoverStyle()).help(modeName).accessibilityLabel(modeName)
                 .contextMenu {
                     Button("Edit layout") {
@@ -293,7 +317,7 @@ struct LauncherView: View {
             if model.isNow {
                 if calculator.canCopy, calculator.evaluatedQuery == model.query, let answer = calculator.answer {
                     Button(action: chooseSelected) {
-                        Text(answer.value).monospacedDigit().font(.system(size: 20, weight: .medium))
+                        TimeAnswer(value: answer.value)
                     }.buttonStyle(LauncherHoverStyle(horizontal: 6, vertical: 5))
                         .help("Copy time · Return").accessibilityLabel("Copy " + answer.value)
                         .contextMenu {
@@ -318,14 +342,18 @@ struct LauncherView: View {
                 }
                 if workspace.config.showTime { BarTime().fixedSize() }
             }
-            Button {
-                model.navigate(.dictation)
-                Dictation.shared.scan(start: true)
-            } label: {
-                Image(systemName: "waveform").font(.system(size: 18, weight: .medium)).frame(width: 38, height: 38)
+            if !model.isNow {
+                Button {
+                    model.navigate(.dictation)
+                    Dictation.shared.scan(start: true)
+                } label: {
+                    Image(systemName: "waveform").font(.system(size: 18, weight: .medium)).frame(
+                        width: 38, height: 38
+                    )
                     .foregroundStyle(scheme == .dark ? Color.black : Color.white)
                     .background(scheme == .dark ? Color.white : Color.black, in: Circle())
-            }.buttonStyle(LauncherHoverStyle(radius: 19)).help("Dictate · ⇧⌘D").accessibilityLabel("Dictate")
+                }.buttonStyle(LauncherHoverStyle(radius: 19)).help("Dictate · ⇧⌘D").accessibilityLabel("Dictate")
+            }
         }.padding(.leading, 19).padding(.trailing, 18).frame(height: LauncherPlacement.barSize.height)
     }
     private func copyCalculationAndDismiss(raw: Bool = false, includeQuery: Bool = false) {
@@ -379,6 +407,6 @@ private struct LauncherScheduleContent: View {
 }
 private struct LauncherTimersContent: View {
     @State private var model: CountdownModel
-    init(preview: Bool) { _model = State(initialValue: preview ? CountdownModel.sample() : .shared) }
+    init(preview: Bool) { _model = State(initialValue: preview ? LauncherDiagnostics.timers : .shared) }
     var body: some View { CountdownView(model: model, embedded: true) }
 }

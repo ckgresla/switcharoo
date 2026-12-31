@@ -20,11 +20,15 @@ The default shortcut is ⌥⌘Space. Existing shortcuts are preserved. To use �
 
 The default bar is 600 × 72 points with a blinking caret and a waveform button. The leading symbol changes with the input. Enter copies an answer, opens an HTTP(S) URL in the default browser, or opens a staged document. Bare domains use HTTPS. Dismissing the launcher preserves an unfinished query by default. Submitting clears it. Temporary documents are discarded on dismissal.
 
-Use **Settings · General** to change appearance, corners, login behavior and query retention. Type to filter the current page. ↑ and ↓ move, Return activates the selected row and Esc returns to the previous level. **Search** toggles applications, window commands, layouts, calculator, links, utility tools, snippets and appearance results. Settings stays reachable. **Menu bar** controls Switcharoo's own status menu. Click the arrows to reorder enabled commands or press ⌥Return to move down and ⇧⌥Return to move up.
+Use **Settings · General** to change appearance, motion, corners, login behavior and query retention. Type to filter the current page. ↑ and ↓ move, Return activates the selected row and Esc returns to the previous level. **Search** toggles applications, window commands, layouts, calculator, links, utility tools, snippets and appearance results. Settings stays reachable. **Menu bar** controls Switcharoo's own status menu. Click the arrows to reorder enabled commands or press ⌥Return to move down and ⇧⌥Return to move up.
 
 ## Layout and configuration
 
-Drag the top or bottom margin of the bar to position it. Hold Option at release to bypass snapping. Right-click the magnifier and choose **Edit layout** for a scaled display preview. Drag the bar or a widget, choose a display when multiple are present, or center the bar. Changes save automatically. Search results can grow upward near a screen edge. The input returns to its saved position when leaving a tall page.
+Drag the top or bottom margin of the bar to position it. Hold Option at release to bypass snapping. Choose **Settings · Layout** or right-click the magnifier and choose **Edit layout**. The launcher stays open while you arrange it. Drag the grip on the left to move it, including across displays. Pull the lower-right grip diagonally inward for rounder corners or outward for flatter ones. Use **Add widget** (⌘N) to place a clock, date or note and drag it into position. Right-click a widget to change its background or visibility or remove it. Positions and corners save when you release the mouse. Return or Esc leaves Layout.
+
+In **Settings · General**, drag the Corners slider to preview a radius from 0 to 36 points. With an empty filter, use ↑ and ↓ to select Motion or Corners and ← and → to adjust the value. The number menu offers three preset shapes. Smooth is the default. Instant skips animation, Fade changes opacity, Glide adds vertical movement and Haze briefly softens content. macOS Reduce Motion overrides the stored preference.
+
+Search results can grow upward near a screen edge. The input returns to its saved position when leaving a tall page.
 
 Add clocks with time zones, a date or a short note. Each of the 12 available widget slots has an optional background and an **Always show** switch. The default is to appear with the launcher. Right-click the time result to add a local clock. Right-click a widget to remove it.
 
@@ -37,13 +41,13 @@ bin=.build/switcharoo.app/Contents/MacOS/switcharoo
 "$bin" --reload-workspace
 ```
 
-`sources` and `menu` are arrays of unique IDs. The order in `menu` is the display order. An empty menu hides the status icon. `corners` accepts `rounded`, `soft` or `flat`. The optional `position` stores `displayID`, `centerX` and `top`. The `clocks` array accepts a UUID `id`, a time zone `zone`, `label`, normalized center coordinates `x` and `y` measured from the bottom left, a numeric `display`, and optional `kind` (clock, date or text), `background` and `alwaysVisible`. Short notes are plaintext in this file. Secrets do not belong here.
+`sources` and `menu` are arrays of unique IDs. The order in `menu` is the display order. An empty menu hides the status icon. `corners` accepts `rounded`, `soft` or `flat`. An optional numeric `radius` from 0 to 36 overrides the preset. The optional `motion` accepts `instant`, `fade`, `smooth`, `glide` or `haze`. The optional `position` stores `displayID`, `centerX` and `top`. The `clocks` array accepts a UUID `id`, a time zone `zone`, `label`, normalized center coordinates `x` and `y` measured from the bottom left, a numeric `display`, and optional `kind` (clock, date or text), `background` and `alwaysVisible`. Short notes are plaintext in this file. Secrets do not belong here.
 
 ## Reader and Snippets
 
 Paste multiline text, a Markdown heading or more than 400 UTF-8 bytes. Reader accepts up to 2 MB and supports headings, lists, task markers, quotes, fenced code and inline formatting. Return opens Reader, ⌘O opens a detachable native window. Copy Markdown preserves the source. Documents stay in memory unless you save a snippet.
 
-Snippets are stored separately as plaintext in `snippets.json`. Use ⌘N to start a draft, **+** to append a saved snippet and ⌘S to save. Choosing a snippet from launcher results copies it. Insert uses the clipboard and checks the previous app's process ID, Accessibility permission and clipboard change count before sending Paste.
+Snippets are stored separately as plaintext in `snippets.json`. Use ⌘F to search the library, ⌘N to start a draft, **Append** to add a second snippet and ⌘S to save. Esc returns to the library, where **Continue draft** reopens unsaved edits. Choosing a snippet from launcher results copies it. Insert uses the clipboard and checks the previous app's process ID, Accessibility permission and clipboard change count before sending Paste.
 
 ## Voice
 
@@ -69,7 +73,7 @@ See [calculator coverage](../CALCULATOR_PARITY.md) for examples, actions, tests 
 
 **My Schedule** displays events from calendars configured in macOS. Connect calendars in the window to grant access. Choose a day, search events, filter calendars, expand details, copy details, or open recognized meeting links. This version reads events; event creation and editing remain in Calendar. No permission prompt appears merely from starting Switcharoo.
 
-**Timers** supports presets, custom durations from one second to 24 hours, pause/resume, persisted deadlines, and local notifications. Sleep does not slow the countdown. Notifications require macOS permission; when disabled, Switcharoo plays a sound at completion while it is running. Up to 64 independent named timers can run together. Each has separate pause/resume, restart, deletion, and notification state. System notification delivery may be affected by Focus settings.
+**Timers** opens a list with the newest timer first. Press ⌘N or click **+** to create a timer. Type minutes or `mm:ss` or `hh:mm:ss` and press Return. The ring pauses or resumes a timer. The menu beside the time offers Rename, Restart and Delete. The app supports presets, custom durations from one second to 24 hours, pause/resume, persisted deadlines, and local notifications. Sleep does not slow the countdown. Notifications require macOS permission; when disabled, Switcharoo plays a sound at completion while it is running. Up to 64 independent named timers can run together. Each has separate pause/resume, restart, deletion, and notification state. System notification delivery may be affected by Focus settings.
 
 Native tool windows share `ToolWindowHost`; new utilities can register a SwiftUI view without coupling it to window enumeration or the AX executor.
 
@@ -91,12 +95,12 @@ Native tool windows share `ToolWindowHost`; new utilities can register a SwiftUI
 ./fetch-calculator-sdk.sh
 ./scripts/check.sh
 VOICE_TEST=1 ./scripts/check.sh
-./scripts/build-readme-gif.sh
+./scripts/build-walkthrough.sh
 ```
 
 The check script runs Rust tests and Swift checks, stages and verifies a signed app, tests the calculator worker and checks the workspace and Settings with hidden native views. An AppKit session is required. The voice option needs an installed model and uses synthetic speech. To exercise a fresh model download in a temporary folder, run `cargo test --manifest-path lib/handy/Cargo.toml --release --locked fresh_install -- --ignored`.
 
-The GIF script uses offscreen sample panels. For local development only, `DESKTOP_TESTS=1 ./scripts/check.sh` additionally takes focus, opens a temporary fullscreen Space and moves disposable fixture windows. It requires Accessibility. Do not run it while the desktop is in use.
+The walkthrough script uses the staged bundle and offscreen sample panels. It generates `assets/switcharoo-demo.mp4` with scripted cursor movements and transitions, then verifies frame timing and keyframe spacing. It needs access to the macOS H.264 encoder. For local development only, `DESKTOP_TESTS=1 ./scripts/check.sh` additionally takes focus, opens a temporary fullscreen Space and moves disposable fixture windows. It requires Accessibility. Do not run it while the desktop is in use.
 
 Use `./build.sh --build-only` to stage a bundle. `./build.sh --install` replaces and starts the installed app, keeping a backup in `.build/installed-backups`. A stable Switcharoo Dev identity is required to replace an existing installation. See [notices](../THIRD_PARTY_NOTICES.md) before sharing a build.
 

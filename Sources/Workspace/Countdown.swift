@@ -8,7 +8,8 @@ final class CountdownModel: NSObject, ObservableObject, UNUserNotificationCenter
     @Published var now = Date()
     @Published var message = ""
     @Published var draftName = ""
-    @Published var draftMinutes: Double = 25
+    @Published var draftDuration = "25:00"
+    @Published var creating = false
     private var ticker: Timer?
     private var generations: [UUID: Int] = [:]
     private let preview: Bool
@@ -63,6 +64,8 @@ final class CountdownModel: NSObject, ObservableObject, UNUserNotificationCenter
             message = timers.count >= 64 ? "64-timer limit reached." : "Duration: 1 second–24 hours."
             return false
         }
+        // Bring a new timer into view even when the list already scrolls.
+        collection.timers.move(fromOffsets: IndexSet(integer: collection.timers.count - 1), toOffset: 0)
         now = Date()
         message = ""
         persist()
@@ -182,117 +185,188 @@ struct CountdownView: View {
     @ObservedObject var model: CountdownModel
     var embedded = false
     @State private var query = ""
+    @State private var finding = false
+    @FocusState private var searchFocus: Bool
+    @FocusState private var durationFocus: Bool
     @Environment(\.colorScheme) private var scheme
+    private var composing: Bool { model.creating || model.timers.isEmpty }
     private var filtered: [NamedCountdown] {
         model.timers.filter { query.isEmpty || $0.displayName.localizedCaseInsensitiveContains(query) }
     }
+    private func back() {
+        if finding {
+            finding = false
+            query = ""
+        } else if model.creating && !model.timers.isEmpty {
+            model.creating = false
+        } else if embedded {
+            LauncherController.shared.model.back()
+        }
+    }
     var body: some View {
+        let motion = PanelMotion.current
         VStack(spacing: 0) {
-            if embedded {
-                PanelHeader("Timers", back: { LauncherController.shared.model.back() }) {
-                    TextField("Search timers", text: $query).textFieldStyle(PanelField()).frame(width: 180)
-                }
-            } else {
-                HStack {
-                    Text("Timers")
-                    Spacer()
-                    TextField("Search timers", text: $query).textFieldStyle(PanelField()).frame(width: 180)
-                }
-                .padding(.leading, 88).padding(.trailing, 18).frame(height: 52)
-            }
-            Divider()
             HStack(spacing: 12) {
-                TextField("Timer name", text: $model.draftName).textFieldStyle(PanelField()).onSubmit(add)
-                TextField("Minutes", value: $model.draftMinutes, format: .number).textFieldStyle(PanelField())
-                    .multilineTextAlignment(.trailing).frame(width: 72).onSubmit(add)
-                Text("min").foregroundStyle(ToolStyle.secondary(scheme))
-                Button("Start") { add() }.buttonStyle(ToolButton(prominent: true))
-            }.padding(20)
-            HStack(spacing: 8) {
-                ForEach([1, 5, 15, 25, 45, 60], id: \.self) { value in
-                    Button("\(value)m") { model.draftMinutes = Double(value) }.buttonStyle(LauncherHoverStyle())
-                        .padding(.horizontal, 11).padding(.vertical, 6).background(
-                            model.draftMinutes == Double(value) ? Color.primary.opacity(0.08) : .clear,
-                            in: Capsule())
+                if embedded || (model.creating && !model.timers.isEmpty) {
+                    Button(action: back) { Image(systemName: "chevron.left").frame(width: 30, height: 32) }
+                        .buttonStyle(LauncherHoverStyle()).help("Back · Esc").accessibilityLabel("Back")
                 }
-                Spacer()
-            }.font(SwitcharooTypography.ui(size: 12)).foregroundStyle(ToolStyle.secondary(scheme)).padding(
-                .horizontal, 20
-            ).padding(.bottom, 18)
-            Divider()
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(filtered) { timer in timerRow(timer) }
-                    if filtered.isEmpty {
-                        Text(query.isEmpty ? "No timers" : "No results").foregroundStyle(
-                            ToolStyle.secondary(scheme)
-                        ).padding(.vertical, 50)
+                Text(composing ? "New timer" : "Timers").font(.system(size: 18, weight: .semibold))
+                if embedded {
+                    LauncherDragArea().frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    Spacer()
+                }
+                if !composing {
+                    if finding {
+                        TextField("Find timer", text: $query).textFieldStyle(.plain).frame(width: 150).focused(
+                            $searchFocus)
                     }
-                }.padding(.horizontal, 20)
+                    QuietIcon(
+                        name: finding ? "xmark" : "magnifyingglass", title: finding ? "Close search" : "Find timer"
+                    ) {
+                        if finding {
+                            back()
+                        } else {
+                            finding = true
+                            searchFocus = true
+                        }
+                    }.keyboardShortcut("f")
+                    QuietIcon(name: "plus", title: "New timer", prominent: true) {
+                        finding = false
+                        query = ""
+                        model.creating = true
+                    }.keyboardShortcut("n")
+                }
+            }.padding(.leading, embedded ? 16 : 86).padding(.trailing, 24).frame(height: 68)
+            if composing {
+                composer.transition(motion.transition)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        ForEach(filtered) { timer in CountdownRow(model: model, timer: timer) }
+                        if filtered.isEmpty { Text("No matching timers").foregroundStyle(.secondary).padding(30) }
+                    }.padding(.horizontal, 22).padding(.vertical, 6)
+                }.transition(motion.transition)
             }
-            if !model.message.isEmpty {
-                Divider()
-                Text(model.message).font(SwitcharooTypography.ui(size: 11)).foregroundStyle(
-                    ToolStyle.secondary(scheme)
-                ).padding(12)
+            if !model.message.isEmpty { Text(model.message).font(.caption).foregroundStyle(.secondary).padding(8) }
+        }.frame(maxWidth: 760, maxHeight: .infinity).frame(maxWidth: .infinity)
+            .font(.system(size: 15)).background(ToolStyle.background(scheme))
+            .tint(ToolStyle.accent(scheme)).animation(motion.animation, value: composing)
+            .onExitCommand(perform: back)
+    }
+    private var composer: some View {
+        let seconds = TimerDuration.seconds(model.draftDuration)
+        return VStack(spacing: 19) {
+            Spacer(minLength: 0)
+            TextField("Name your timer", text: $model.draftName).textFieldStyle(.plain)
+                .font(.system(size: 17, weight: .medium)).multilineTextAlignment(.center).onSubmit(add)
+            TextField("00:00", text: $model.draftDuration).textFieldStyle(.plain).multilineTextAlignment(.center)
+                .font(.system(size: 55, weight: .regular)).monospacedDigit().focused($durationFocus)
+                .accessibilityLabel("Duration in minutes, minutes and seconds, or hours, minutes and seconds")
+                .onSubmit(add)
+            HStack(spacing: 9) {
+                ForEach([1, 5, 15, 25, 45, 60], id: \.self) { value in
+                    Button {
+                        model.draftDuration = TimerDuration.display(Double(value * 60))
+                    } label: {
+                        Text("\(value)m").font(.system(size: 14, weight: .medium)).frame(width: 54, height: 33)
+                            .background(.primary.opacity(seconds == Double(value * 60) ? 0.10 : 0), in: Capsule())
+                    }.buttonStyle(LauncherHoverStyle(radius: 16))
+                }
             }
-        }.font(SwitcharooTypography.ui(size: 14)).frame(maxWidth: .infinity).background(
-            ToolStyle.background(scheme)
-        ).tint(ToolStyle.accent(scheme))
+            if seconds == nil {
+                Text("Use 1 second to 24 hours, for example 05:30.").font(.caption).foregroundStyle(.secondary)
+            }
+            Button(action: add) {
+                Label("Start timer", systemImage: "play.fill").font(.system(size: 15, weight: .medium))
+                    .frame(width: 155, height: 42).foregroundStyle(ToolStyle.background(scheme))
+                    .background(ToolStyle.accent(scheme), in: Capsule())
+            }.buttonStyle(.plain).disabled(seconds == nil).opacity(seconds == nil ? 0.45 : 1)
+            Spacer(minLength: 14)
+        }.padding(.horizontal, 28).padding(.bottom, 12).onAppear { durationFocus = true }
     }
     private func add() {
-        if model.add(name: model.draftName, minutes: model.draftMinutes) { model.draftName = "" }
+        guard let seconds = TimerDuration.seconds(model.draftDuration) else { return }
+        if model.add(name: model.draftName, minutes: seconds / 60) {
+            model.draftName = ""
+            model.creating = false
+        }
     }
-    private func timerRow(_ timer: NamedCountdown) -> some View {
-        HStack(spacing: 18) {
-            Image(systemName: timer.state.finished ? "checkmark.circle" : "timer").font(
-                SwitcharooTypography.ui(size: 20, weight: .light)
-            ).foregroundStyle(ToolStyle.secondary(scheme)).frame(width: 30)
-            VStack(alignment: .leading, spacing: 7) {
-                TextField(
-                    "Timer",
-                    text: Binding(
-                        get: { model.timers.first { $0.id == timer.id }?.name ?? timer.name },
-                        set: { model.rename(timer.id, $0) })
-                ).textFieldStyle(.plain).font(SwitcharooTypography.ui(size: 15, weight: .medium))
-                    .accessibilityLabel("Timer name")
-                Text(timer.state.finished ? "Finished" : timer.state.running ? "Running" : "Paused").font(
-                    SwitcharooTypography.ui(size: 11)
-                ).foregroundStyle(ToolStyle.secondary(scheme))
-            }
-            Spacer(minLength: 10)
-            Text(display(timer.state.remaining(at: model.now))).font(
-                SwitcharooTypography.ui(size: embedded ? 24 : 28, weight: .light)
-            ).monospacedDigit().frame(minWidth: 100, alignment: .trailing)
+}
+
+private struct CountdownRow: View {
+    @ObservedObject var model: CountdownModel
+    let timer: NamedCountdown
+    @State private var renaming = false
+    @State private var title = ""
+    @FocusState private var nameFocus: Bool
+    private var state: CountdownState { timer.state }
+    private var action: String { state.finished ? "Restart" : state.running ? "Pause" : "Resume" }
+    private var detail: String {
+        if state.finished { return "Finished" }
+        if !state.running { return "Paused" }
+        return state.duration.truncatingRemainder(dividingBy: 60) == 0
+            ? "\(Int(state.duration)/60) min" : TimerDuration.display(state.duration)
+    }
+    var body: some View {
+        let remaining = state.remaining(at: model.now)
+        HStack(spacing: 16) {
             Button {
-                if timer.state.finished {
+                if state.finished {
                     model.restart(timer.id)
-                } else if timer.state.running {
+                } else if state.running {
                     model.pause(timer.id)
                 } else {
                     model.resume(timer.id)
                 }
             } label: {
-                Image(
-                    systemName: timer.state.finished
-                        ? "arrow.counterclockwise" : timer.state.running ? "pause.fill" : "play.fill"
-                ).frame(width: 28, height: 28)
-            }.buttonStyle(LauncherHoverStyle()).help(
-                timer.state.finished ? "Restart" : timer.state.running ? "Pause" : "Resume")
+                ZStack {
+                    Circle().stroke(.primary.opacity(0.105), lineWidth: 2.5)
+                    Circle().trim(from: 0, to: min(1, remaining / max(1, state.duration)))
+                        .stroke(
+                            .primary.opacity(state.running ? 0.94 : 0.38),
+                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
+                        ).rotationEffect(.degrees(-90))
+                    Image(
+                        systemName: state.finished
+                            ? "arrow.counterclockwise" : state.running ? "pause.fill" : "play.fill"
+                    )
+                    .font(.system(size: 14, weight: .medium))
+                }.frame(width: 41, height: 41).padding(4).contentShape(Circle())
+            }.buttonStyle(LauncherHoverStyle(radius: 25)).help(action).accessibilityLabel(
+                action + " " + timer.displayName)
+            VStack(alignment: .leading, spacing: 5) {
+                if renaming {
+                    TextField("Timer", text: $title).textFieldStyle(.plain).focused($nameFocus)
+                        .onSubmit(rename).onChange(of: nameFocus) { _, active in if !active { rename() } }
+                } else {
+                    Text(timer.displayName).font(.system(size: 17, weight: .medium)).lineLimit(1).onTapGesture(
+                        count: 2, perform: edit)
+                }
+                Text(detail).foregroundStyle(.secondary).font(.system(size: 13))
+            }
+            Spacer(minLength: 6)
+            Text(TimerDuration.display(remaining)).font(.system(size: 29, weight: .regular)).monospacedDigit()
+                .foregroundStyle(state.running ? Color.primary : Color.secondary).fixedSize()
             Menu {
+                Button("Rename", action: edit)
                 Button("Restart") { model.restart(timer.id) }
                 Button("Delete", role: .destructive) { model.remove(timer.id) }
             } label: {
-                Image(systemName: "ellipsis")
-            }.menuStyle(.borderlessButton).frame(width: 24)
-        }.padding(.vertical, embedded ? 16 : 22).overlay(alignment: .bottom) {
-            Rectangle().fill(Color.primary.opacity(0.07)).frame(height: 1)
-        }
+                Image(systemName: "ellipsis").font(.system(size: 17)).frame(width: 28, height: 32)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().accessibilityLabel("Timer actions")
+        }.frame(height: model.timers.count >= 4 ? 73 : 83).padding(.horizontal, 10)
     }
-    private func display(_ value: TimeInterval) -> String {
-        let remaining = Int(ceil(value))
-        return remaining >= 3600
-            ? String(format: "%d:%02d:%02d", remaining / 3600, (remaining / 60) % 60, remaining % 60)
-            : String(format: "%02d:%02d", remaining / 60, remaining % 60)
+    private func edit() {
+        title = timer.name
+        renaming = true
+        nameFocus = true
+    }
+    private func rename() {
+        guard renaming else { return }
+        renaming = false
+        model.rename(timer.id, title)
     }
 }

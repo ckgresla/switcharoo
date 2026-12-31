@@ -49,23 +49,34 @@ final class LauncherModel: ObservableObject {
     @Published var settingsFilter = ""
     var settingsHeight: CGFloat {
         switch settingsSection {
-        case "Layout": return 550
-        case "Voice", "Shortcuts": return 368
+        case "Layout": return LauncherPlacement.barSize.height
+        case "Voice", "Shortcuts": return 330
         case "Advanced": return 278
-        case "Search": return 480
-        default: return 612
+        case "Search": return 460
+        default: return 628
         }
     }
+    var editingLayout: Bool { route == .settings && settingsSection == "Layout" }
+    @Published var addingWidget = false
+    @Published var snippetEditor = false
+    @Published var snippetPicker = false
     func openSection(_ name: String) {
         settingsFilter = ""
+        addingWidget = false
         settingsSection = name
         focusGeneration += 1
         didChangeRoute?()
     }
     @Published var draft = Snippet()
     @Published var staged = false
+    func appendSnippet(_ item: Snippet) {
+        guard item.id != draft.id else { return }
+        draft.text += (draft.text.isEmpty ? "" : "\n\n") + item.text
+        snippetPicker = false
+    }
     func editSnippet(_ text: String) {
         draft = Snippet(title: String(text.split(whereSeparator: \.isNewline).first?.prefix(55) ?? ""), text: text)
+        snippetEditor = true
         navigate(.snippets)
     }
     func stage(_ text: String) {
@@ -337,7 +348,12 @@ final class LauncherModel: ObservableObject {
         didSet { cachedConfig = nil }
     }
     func navigate(_ route: LauncherRoute) {
-        if route == .settings && self.route != .windowControls { openSection("General") }
+        if route == .settings && self.route != .windowControls {
+            settingsSection = "General"
+            settingsFilter = ""
+        }
+        if route != .settings { addingWidget = false }
+        if route != .snippets { snippetPicker = false }
         if self.route == .reader && route != .reader { clearDocument() }
         if self.route == .dictation && route != .dictation { Dictation.shared.cancel() }
         if self.route != route { self.route = route }
@@ -346,6 +362,18 @@ final class LauncherModel: ObservableObject {
         didChangeRoute?()
     }
     func back() {
+        if editingLayout {
+            if addingWidget { addingWidget = false } else { navigate(.search) }
+            return
+        }
+        if route == .snippets && snippetPicker {
+            snippetPicker = false
+            return
+        }
+        if route == .snippets && snippetEditor {
+            snippetEditor = false
+            return
+        }
         if route == .settings && !settingsFilter.isEmpty {
             settingsFilter = ""
             return

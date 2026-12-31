@@ -48,6 +48,32 @@ enum MenuCommand: String, Codable, CaseIterable, Identifiable {
 }
 
 enum WidgetKind: String, Codable, CaseIterable { case clock, date, text }
+enum PanelMotion: String, Codable, CaseIterable {
+    case instant, fade, smooth, glide, haze
+    var duration: Double {
+        switch self {
+        case .instant: return 0
+        case .fade: return 0.13
+        case .smooth: return 0.21
+        case .glide: return 0.24
+        case .haze: return 0.18
+        }
+    }
+    var next: Self {
+        let modes = Self.allCases
+        return modes[((modes.firstIndex(of: self) ?? 0) + 1) % modes.count]
+    }
+    func progress(_ fraction: Double) -> Double {
+        let t = min(1, max(0, fraction))
+        switch self {
+        case .instant: return 1
+        case .fade: return t
+        case .glide: return 1 - pow(1 - t, 4)
+        case .smooth, .haze: return t * t * (3 - 2 * t)
+        }
+    }
+}
+
 enum CornerStyle: String, Codable, CaseIterable {
     case rounded, soft, flat
     var radius: CGFloat {
@@ -90,11 +116,19 @@ struct WorkspaceConfiguration: Codable, Equatable {
     var sources = SearchSource.allCases
     var showTime = false
     var corners: CornerStyle?
+    var radius: Double?
+    var motion: PanelMotion?
+    var cornerRadius: Double { radius ?? Double((corners ?? .rounded).radius) }
+    static func roundedRadius(_ value: Double) -> Double { min(36, max(0, value.rounded())) }
+
     var position: LauncherPosition?
     var clearOnDismiss: Bool?
     var menu = MenuCommand.allCases
     var clocks: [ClockWidget] = []
     func validate() throws {
+        if let radius, !(0...36).contains(radius) {
+            throw WorkspaceError("Choose a corner radius from 0 to 36 points.")
+        }
         if let position, !(0...1).contains(position.centerX) || !(0...1).contains(position.top) {
             throw WorkspaceError("Keep the launcher on the display.")
         }
@@ -141,6 +175,20 @@ final class Workspace: ObservableObject {
     @Published private(set) var snippets: [Snippet] = []
     @Published var issue = ""
     private var lastData: [String: Data] = [:]
+    // Only commit on mouse-up. While dragging, SwiftUI reads this transient value.
+    @Published var previewRadius: Double?
+    var currentRadius: Double { previewRadius ?? config.cornerRadius }
+    func setRadius(_ value: Double) {
+        previewRadius = nil
+        edit { $0.radius = WorkspaceConfiguration.roundedRadius(value) }
+    }
+    func usePreset(_ preset: CornerStyle) {
+        previewRadius = nil
+        edit { cfg in
+            cfg.corners = preset
+            cfg.radius = nil
+        }
+    }
     static let preferences = "workspace.json"
     static let prompts = "snippets.json"
     init(directory: URL?) {
@@ -243,17 +291,43 @@ enum PasteIntent {
 
 extension Workspace {
     @discardableResult func addWidget(
-        _ kind: WidgetKind, label: String = "", zone: String = TimeZone.current.identifier, display: UInt32 = 0
+        _ kind: WidgetKind, label: String = "", zone: String = TimeZone.current.identifier, display: UInt32 = 0,
+        background: Bool = true, always: Bool = false, area: CGRect? = nil, avoiding: CGRect? = nil
     ) -> Bool {
         let city =
             zone.split(separator: "/").last.map { String($0).replacingOccurrences(of: "_", with: " ") } ?? "Local"
         let name = label.isEmpty ? (kind == .clock ? city : kind == .date ? "Date" : "Note") : label
         return edit { cfg in
             let n = cfg.clocks.count
-            cfg.clocks.append(
-                ClockWidget(
-                    zone: zone, label: name, x: n < 6 ? 0.84 : 0.16,
-                    y: 0.85 - Double(n % 6) * 0.14, display: display, kind: kind))
+            var widget = ClockWidget(
+                zone: zone, label: name, x: n < 6 ? 0.84 : 0.16,
+                y: 0.85 - Double(n % 6) * 0.14, display: display, kind: kind, background: background,
+                alwaysVisible: always)
+            if let area, let avoiding {
+                let occupied =
+                    cfg.clocks.filter { $0.display == 0 || $0.display == display }.map { $0.frame(in: area) } + [
+                        avoiding
+                    ]
+                // Prefer the nearest empty space under the bar, then search above and alongside it.
+                let candidates = (1...12).flatMap { row -> [CGPoint] in
+                    let dy = Double(row) * 98
+                    return [avoiding.midX, avoiding.midX - 224, avoiding.midX + 224].flatMap { x in
+                        [CGPoint(x: x, y: avoiding.midY - dy), CGPoint(x: x, y: avoiding.midY + dy)]
+                    }
+                }
+                for center in candidates {
+                    var candidate = widget
+                    candidate.x = (center.x - area.minX) / area.width
+                    candidate.y = (center.y - area.minY) / area.height
+                    let frame = candidate.frame(in: area)
+                    if occupied.allSatisfy({ !$0.intersects(frame.insetBy(dx: -8, dy: -8)) }) {
+                        widget.x = (frame.midX - area.minX) / area.width
+                        widget.y = (frame.midY - area.minY) / area.height
+                        break
+                    }
+                }
+            }
+            cfg.clocks.append(widget)
         }
     }
 }

@@ -115,7 +115,6 @@ struct ReaderPage: View {
     @ObservedObject var model: LauncherModel
     var body: some View {
         ReaderBody(source: model.document)
-        Divider()
         HStack {
             Button("Discard") { model.back() }
             Spacer()
@@ -128,90 +127,5 @@ struct ReaderPage: View {
                 ToolWindowHost.shared.openReader(source)
             }.keyboardShortcut("o", modifiers: .command)
         }.padding(.horizontal, 20).frame(height: 54).buttonStyle(ToolButton())
-    }
-}
-
-struct SnippetPage: View {
-    @ObservedObject var model: LauncherModel
-    @ObservedObject private var workspace = Workspace.shared
-    @State private var filter = ""
-    @State private var deleting = false
-    @State private var discard: Snippet?
-    private var items: [Snippet] {
-        workspace.snippets.filter {
-            filter.isEmpty || $0.title.localizedCaseInsensitiveContains(filter)
-                || $0.text.localizedCaseInsensitiveContains(filter)
-        }
-    }
-    private func select(_ item: Snippet) {
-        let original = workspace.snippets.first { $0.id == model.draft.id } ?? Snippet(id: model.draft.id)
-        if original != model.draft { discard = item } else { model.draft = item }
-    }
-    var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                TextField("Find snippets", text: $filter).textFieldStyle(.plain).padding(.horizontal, 8)
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(items) { item in
-                            HStack(spacing: 4) {
-                                Button {
-                                    select(item)
-                                } label: {
-                                    Text(item.title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                                        .contentShape(Rectangle())
-                                }
-                                Button {
-                                    model.draft.text += (model.draft.text.isEmpty ? "" : "\n\n") + item.text
-                                } label: {
-                                    Image(systemName: "plus").frame(width: 22, height: 22)
-                                }.help("Append to current draft")
-                            }.padding(.horizontal, 9).frame(height: 35)
-                                .background(
-                                    item.id == model.draft.id ? Color.primary.opacity(0.08) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 8))
-                        }
-                    }
-                }
-                Button {
-                    select(Snippet())
-                } label: {
-                    Label("New snippet", systemImage: "plus")
-                }.keyboardShortcut("n")
-            }.buttonStyle(LauncherHoverStyle()).padding(14).frame(width: 204).background(.primary.opacity(0.025))
-            Divider()
-            VStack(alignment: .leading, spacing: 14) {
-                TextField("Untitled snippet", text: $model.draft.title).textFieldStyle(.plain).font(
-                    .system(size: 21, weight: .semibold))
-                TextEditor(text: $model.draft.text).scrollContentBackground(.hidden).font(.system(size: 15))
-                    .lineSpacing(5)
-                if !workspace.issue.isEmpty { Text(workspace.issue).font(.caption).foregroundStyle(.secondary) }
-                Text("Use + beside a snippet to append it to this draft.").foregroundStyle(.secondary).font(
-                    .caption)
-                HStack {
-                    if workspace.snippets.contains(where: { $0.id == model.draft.id }) {
-                        Button("Delete") { deleting = true }
-                    }
-                    Spacer()
-                    Button("Copy") { TextDelivery.copy(model.draft.text) }.disabled(model.draft.text.isEmpty)
-                    Button("Insert") { TextDelivery.insert(model.draft.text) }.disabled(model.draft.text.isEmpty)
-                    Button("Save") { workspace.update(model.draft) }.keyboardShortcut("s").buttonStyle(
-                        ToolButton(prominent: true)
-                    ).disabled(!model.draft.valid)
-                }.buttonStyle(ToolButton())
-            }.padding(22)
-        }.font(.system(size: 13))
-            .alert("Delete this snippet?", isPresented: $deleting) {
-                Button("Cancel", role: .cancel) {}
-                Button("Delete", role: .destructive) {
-                    if workspace.update(model.draft, remove: true) { model.draft = Snippet() }
-                }
-            }.alert(
-                "Discard unsaved changes?",
-                isPresented: Binding(get: { discard != nil }, set: { if !$0 { discard = nil } })
-            ) {
-                Button("Cancel", role: .cancel) {}
-                Button("Discard", role: .destructive) { if let discard { model.draft = discard } }
-            }
     }
 }

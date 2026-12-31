@@ -36,7 +36,7 @@ struct LauncherHoverStyle: ButtonStyle {
                     in: RoundedRectangle(cornerRadius: radius)
                 )
                 .contentShape(RoundedRectangle(cornerRadius: radius)).onHover { hovered = $0 }
-                .animation(reduced ? nil : .easeOut(duration: 0.10), value: hovered)
+                .animation(reduced ? nil : PanelMotion.current.feedback, value: hovered)
                 .opacity(configuration.isPressed ? 0.72 : 1)
         }
     }

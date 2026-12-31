@@ -132,15 +132,20 @@ struct SwitcharooSettingsView: View {
                 },
             ]
         default:
-            let corners = config.corners ?? .rounded
+            let motion = config.motion ?? .smooth
             return [
                 .init(title: "Appearance", symbol: "circle.lefthalf.filled", value: appearance.title) {
                     let modes = SwitcharooAppearance.allCases
                     appearance = modes[((modes.firstIndex(of: appearance) ?? 0) + 1) % modes.count]
                     appearance.save()
                 },
-                .init(title: "Corners", symbol: "rectangle", value: corners.rawValue.capitalized) {
-                    workspace.edit { $0.corners = corners.next }
+                .init(title: "Motion", symbol: "water.waves", value: motion.rawValue.capitalized) {
+                    workspace.edit { $0.motion = motion.next }
+                },
+                .init(title: "Corners", symbol: "rectangle", value: "\(Int(workspace.currentRadius)) pt") {
+                    workspace.usePreset(
+                        CornerStyle.allCases.first(where: { $0.radius == workspace.currentRadius })?.next
+                            ?? .rounded)
                 },
                 .init(title: "Open at login", symbol: "power", enabled: launchAtLogin) {
                     setLogin(!launchAtLogin)
@@ -182,72 +187,79 @@ struct SwitcharooSettingsView: View {
         default: return loginError
         }
     }
+    private func adjust(_ delta: Int) -> Bool {
+        guard model.settingsFilter.isEmpty, filtered.indices.contains(selected) else { return false }
+        switch filtered[selected].title {
+        case "Corners": workspace.setRadius(workspace.currentRadius + Double(delta))
+        case "Motion":
+            let choices = PanelMotion.allCases
+            let i = choices.firstIndex(of: config.motion ?? .smooth) ?? 0
+            workspace.edit { $0.motion = choices[SettingsNavigation.step(i, by: delta, count: choices.count)] }
+        default: return false
+        }
+        return true
+    }
     var body: some View {
+        let items = filtered
+        let motion = PanelMotion.current
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Button(action: model.back) { Image(systemName: "chevron.left").frame(width: 28, height: 32) }
-                    .buttonStyle(LauncherHoverStyle()).help("Back · Esc").accessibilityLabel("Back")
-                Button("Settings") { go("General") }.buttonStyle(.plain).font(.system(size: 17, weight: .semibold))
-                Circle().fill(.secondary).frame(width: 3, height: 3)
+            HStack(spacing: 11) {
+                Button(action: model.back) {
+                    Image(systemName: "chevron.left").font(.system(size: 14, weight: .medium)).frame(
+                        width: 30, height: 32)
+                }.buttonStyle(LauncherHoverStyle()).help("Back · Esc").accessibilityLabel("Back")
+                Button("Settings") { go("General") }.buttonStyle(.plain).font(.system(size: 18, weight: .semibold))
+                Circle().fill(.tertiary).frame(width: 4, height: 4)
                 Text(section).font(.system(size: 16)).foregroundStyle(.secondary)
                 LauncherDragArea().frame(minWidth: 12, maxWidth: .infinity, maxHeight: .infinity)
-                if section != "Layout" {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    LauncherSearchField(
-                        text: $model.settingsFilter, focusGeneration: model.focusGeneration,
-                        move: { delta in
-                            selected = SettingsNavigation.step(selected, by: delta, count: filtered.count)
-                        }, submit: submit, escape: model.back, filtering: true
-                    )
-                    .frame(width: 120, height: 30)
-                }
-            }.padding(.leading, 15).padding(.trailing, 20).frame(height: 64)
-            Divider()
-            if section == "Layout" {
-                LayoutEditor()
-            } else {
-                let items = filtered
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(spacing: 2) {
-                            if items.isEmpty { Text("No matching settings").foregroundStyle(.secondary).padding() }
-                            ForEach(Array(items.enumerated()), id: \.element.id) { index, row in
-                                setting(row, index: index).id(row.id)
-                            }
-                        }.padding(10)
-                    }.onChange(of: selected) { _, index in
+                Image(systemName: "magnifyingglass").font(.system(size: 15)).foregroundStyle(.secondary)
+                LauncherSearchField(
+                    text: $model.settingsFilter, focusGeneration: model.focusGeneration,
+                    move: {
+                        selected = SettingsNavigation.step(selected, by: $0, count: filtered.count)
+                    }, submit: submit, escape: model.back, filtering: true, adjust: adjust
+                ).frame(width: 100, height: 30)
+            }.padding(.leading, 16).padding(.trailing, 24).frame(height: 68)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 1) {
+                        if items.isEmpty { Text("No matching settings").foregroundStyle(.secondary).padding() }
+                        ForEach(Array(items.enumerated()), id: \.element.id) { index, row in
+                            setting(row, index: index).id(row.id)
+                                .padding(
+                                    .top,
+                                    section == "General" && model.settingsFilter.isEmpty && index == 5 ? 12 : 0)
+                        }
+                    }.padding(.horizontal, 14).padding(.bottom, 8)
+                }.scrollIndicators(.hidden)
+                    .onChange(of: selected) { _, index in
                         if items.indices.contains(index) { proxy.scrollTo(items[index].id) }
                     }
                     .onChange(of: items.map(\.id)) { _, ids in selected = min(selected, max(0, ids.count - 1)) }
-                    .id(section)
+                    .id(section).transition(motion.transition)
+            }
+            if !message.isEmpty { Text(message).font(.callout).padding(6) }
+            HStack(spacing: 18) {
+                Text("esc   Back")
+                Spacer()
+                if section == "Menu bar" {
+                    Text("⌥ ↩   Move down")
+                } else if items.indices.contains(selected), ["Corners", "Motion"].contains(items[selected].title) {
+                    Text("← →   Adjust")
+                } else {
+                    Text("↑ ↓   Move")
                 }
-            }
-            if !message.isEmpty { Text(message).font(.callout).padding(8) }
-            if section != "Layout" {
-                Divider()
-                HStack(spacing: 7) {
-                    LauncherKeycap(text: "↑")
-                    LauncherKeycap(text: "↓")
-                    Text("Move")
-                    Spacer()
-                    if section == "Menu bar" {
-                        LauncherKeycap(text: "⌥ ↩")
-                        Text("Move down")
-                    }
-                    LauncherKeycap(text: "↩")
-                    Text("Select")
-                    LauncherKeycap(text: "esc").padding(.leading, 9)
-                    Text("Back")
-                }.font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 22).frame(height: 44)
-            }
+                Text("↩   Select")
+            }.font(.system(size: 12, weight: .regular)).foregroundStyle(.secondary)
+                .padding(.horizontal, 30).frame(height: 42)
         }.font(.system(size: 15))
             .onChange(of: model.settingsFilter) { _, _ in selected = 0 }
             .onChange(of: section) { _, _ in
                 selected = 0
                 recording = nil
             }
-            .animation(reduced ? nil : .easeOut(duration: 0.12), value: section)
-            .onExitCommand { model.back() }
+            .animation(motion.animation, value: section)
+            .onExitCommand(perform: model.back)
     }
     private func setting(_ row: PreferenceRow, index: Int) -> some View {
         HStack(spacing: 10) {
@@ -260,10 +272,12 @@ struct SwitcharooSettingsView: View {
                         .secondary)
                     Text(row.title).lineLimit(1)
                     Spacer()
-                    if !row.value.isEmpty, recording == nil || row.shortcut != recording {
+                    if !row.value.isEmpty, row.title != "Corners", row.title != "Motion",
+                        recording == nil || row.shortcut != recording
+                    {
                         Text(row.value).font(.system(size: 14)).foregroundStyle(.secondary)
                     }
-                }.frame(height: 42).contentShape(Rectangle())
+                }.frame(height: 40).contentShape(Rectangle())
             }.buttonStyle(.plain)
             if let id = row.shortcut, id == recording {
                 WMShortcutRecorder(
@@ -287,7 +301,28 @@ struct SwitcharooSettingsView: View {
                     Image(systemName: "chevron.down")
                 }.disabled(i + 1 == config.menu.count).help("Move down")
             }
-            if let on = row.enabled {
+            if row.title == "Corners" {
+                RadiusTrack()
+                Menu {
+                    ForEach(CornerStyle.allCases, id: \.self) { style in
+                        Button(style.rawValue.capitalized + "  ·  " + String(Int(style.radius)) + " pt") {
+                            workspace.usePreset(style)
+                        }
+                    }
+                } label: {
+                    Text(row.value).monospacedDigit().font(.system(size: 13))
+                }
+                .menuStyle(.borderlessButton).frame(width: 66)
+            } else if row.title == "Motion" {
+                Menu {
+                    ForEach(PanelMotion.allCases, id: \.self) { option in
+                        Button(option.rawValue.capitalized) { workspace.edit { $0.motion = option } }
+                    }
+                } label: {
+                    Text(row.value).font(.system(size: 14))
+                }
+                .menuStyle(.borderlessButton).fixedSize()
+            } else if let on = row.enabled {
                 if section == "Voice" {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle").onTapGesture(perform: row.action)
                 } else {
@@ -300,7 +335,7 @@ struct SwitcharooSettingsView: View {
             }
         }.buttonStyle(.plain).padding(.horizontal, 14)
             .background(.primary.opacity(index == selected ? 0.065 : 0), in: RoundedRectangle(cornerRadius: 11))
-            .onHover { hovering in if hovering { selected = index } }
+            .onHover { hovering in if hovering && workspace.previewRadius == nil { selected = index } }
             .contextMenu {
                 if let id = row.shortcut {
                     Button("Reset shortcut") { shortcuts.update(id, to: id.defaultShortcut) }

@@ -68,6 +68,34 @@ import Foundation
         precondition(saved.clocks[1].visible(launcher: true) && saved.clocks[2].visible(launcher: false))
         precondition(saved.clocks.allSatisfy { area.contains($0.frame(in: area)) })
         precondition(!store.addWidget(.text, label: String(repeating: "x", count: 37)))
+        precondition(!store.edit { $0.radius = 37 })
+        precondition(!store.edit { $0.radius = -1 })
+        store.previewRadius = 18
+        precondition(store.currentRadius == 18 && Workspace(directory: temp).config == saved)
+        store.setRadius(store.currentRadius)
+        precondition(store.previewRadius == nil && Workspace(directory: temp).config.cornerRadius == 18)
+        store.setRadius(-1)
+        precondition(store.currentRadius == 0)
+        store.setRadius(42)
+        precondition(store.currentRadius == 36)
+        store.usePreset(.soft)
+        precondition(store.currentRadius == 17 && store.config.radius == nil)
+        for motion in PanelMotion.allCases {
+            precondition(store.edit { $0.motion = motion })
+            precondition(Workspace(directory: temp).config.motion == motion)
+            precondition((motion.duration == 0) == (motion == .instant))
+            precondition(motion.progress(-1) == (motion == .instant ? 1 : 0))
+            precondition(motion.progress(2) == 1)
+            let samples = (0...50).map { motion.progress(Double($0) / 50) }
+            precondition(samples == samples.sorted())
+        }
+        var occupied = [bar] + saved.clocks.map { $0.frame(in: area) }
+        for kind in WidgetKind.allCases {
+            precondition(store.addWidget(kind, label: "Test", display: 4, area: area, avoiding: bar))
+            let next = store.config.clocks.last!.frame(in: area)
+            precondition(area.contains(next) && occupied.allSatisfy { !$0.intersects(next) })
+            occupied.append(next)
+        }
         print("Workspace checks passed (persistence, corruption, snippet isolation, document routing)")
     }
 }
