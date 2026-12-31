@@ -25,7 +25,7 @@ struct LauncherSearchField: NSViewRepresentable {
         field.usesSingleLineMode = true
         field.cell?.wraps = false
         field.cell?.isScrollable = true
-        field.font = .systemFont(ofSize: filtering ? 15 : 20)
+        field.font = filtering ? .systemFont(ofSize: 15) : SwitcharooSearchMetrics.font
         field.setAccessibilityLabel(filtering ? "Filter settings" : "Search apps and commands")
         field.delegate = context.coordinator
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

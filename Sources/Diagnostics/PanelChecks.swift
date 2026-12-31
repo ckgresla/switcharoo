@@ -77,7 +77,7 @@ extension LauncherController {
         checks["compact actions have bar context"] = model.actionItem?.id == "launcher-bar"
         checks["bar actions do not open a hidden app"] =
             LauncherItemAction.actions(for: LauncherModel.barContext, model: model).map(\.id) == [
-                "browse", "add-pin", "settings", "appearance",
+                "browse", "add-pin", "settings",
             ]
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             app.show(startReversed: false)
@@ -93,7 +93,7 @@ extension LauncherController {
                     app.panel.convertFromScreen(
                         editor.firstRect(forCharacterRange: NSRange(location: 0, length: 0), actualRange: nil)),
                     from: nil)
-                checks["Option-Tab caret centered in 50-point row"] = abs(rect.midY - 25) <= 1
+                checks["Window Search caret centered in composer"] = abs(rect.midY - app.view.searchHeight / 2) <= 1
                 self.captureAlignment(app.view, name: "option-tab")
                 editor.insertText(
                     "switcharoo-no-match-8abf", replacementRange: NSRange(location: NSNotFound, length: 0))

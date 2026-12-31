@@ -548,20 +548,12 @@ extension App {
     }
 
     func sizeAndPosition() {
-        let listHeight: CGFloat
-        if !rows.isEmpty {
-            listHeight = view.pad * 2 + CGFloat(rows.count) * view.rowHeight
-        } else if view.emptyMessage != nil {
-            listHeight = view.pad * 2 + view.rowHeight
-        } else {
-            listHeight = 0  // collapse to just the search bar
-        }
-        let h = view.searchHeight + listHeight
-        let w = view.panelWidth
+        let h = view.panelSize.height
+        let w = view.panelSize.width
         guard let scr = NSScreen.main?.visibleFrame else { return }
         // Top of panel sits ~22% down from the top of the usable area, so the
         // whole panel lands roughly in the top third of the screen.
-        let topY = scr.maxY - scr.height * 0.22
+        let topY = min(scr.maxY, max(scr.maxY - scr.height * 0.22, scr.minY + h + 12))
         let frame = NSRect(x: scr.midX - w / 2, y: topY - h, width: w, height: h)
         panel.setFrame(frame, display: false)
         view.frame = NSRect(origin: .zero, size: frame.size)

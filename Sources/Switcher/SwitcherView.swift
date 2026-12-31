@@ -88,20 +88,26 @@ final class SearchField: NSTextField {
 
 // MARK: - Switcher UI ----------------------------------------------------------
 final class SwitcherView: NSView {
-    // Layout constants — change here to scale the whole UI. A future version
-    // will read these from a config file.
-    let panelWidth = SwitcharooSearchMetrics.panelWidth
-    let rowHeight: CGFloat = 36
-    let pad: CGFloat = 14
-    private let baseSearchHeight = SwitcharooSearchMetrics.rowHeight
-    /// Effective search-bar height. In quick mode the search bar is hidden
-    /// entirely so the panel collapses up against the rows.
-    var searchHeight: CGFloat { quickMode ? 0 : baseSearchHeight }
-    let appColumnWidth: CGFloat = 138
-    let horizontalPad: CGFloat = 10
-    let iconSize: CGFloat = 20
-    let textFontSize: CGFloat = 14
-    let searchFontSize = SwitcharooSearchMetrics.fontSize
+    // Keep Quick Switcher's dense release-to-commit geometry independent of search.
+    var panelWidth: CGFloat { quickMode ? 700 : SwitcharooSearchMetrics.panelWidth }
+    var rowHeight: CGFloat { quickMode ? 36 : 42 }
+    var searchHeight: CGFloat { quickMode ? 0 : SwitcharooSearchMetrics.rowHeight }
+    private var topInset: CGFloat { quickMode ? 14 : 0 }
+    private let bottomInset: CGFloat = 14
+    private let appColumnWidth: CGFloat = 138
+    private let horizontalPad: CGFloat = 10
+    private let iconSize: CGFloat = 20
+    private let textFontSize: CGFloat = 14
+
+    var panelSize: CGSize {
+        let count = rows.isEmpty && emptyMessage != nil ? 1 : rows.count
+        let list = count == 0 ? 0 : topInset + CGFloat(count) * rowHeight + bottomInset
+        return CGSize(width: panelWidth, height: searchHeight + list)
+    }
+    func rowFrame(_ index: Int) -> CGRect {
+        CGRect(x: horizontalPad, y: searchHeight + topInset + CGFloat(index) * rowHeight,
+               width: bounds.width - horizontalPad * 2, height: rowHeight)
+    }
 
     var rows: [WindowRecord] = []
     var selected: Int = 0
@@ -141,10 +147,10 @@ final class SwitcherView: NSView {
     /// Returns the row index under a local point, or nil if the point is over
     /// the search bar / outside the list.
     func rowIndex(at point: NSPoint) -> Int? {
-        guard !rows.isEmpty, point.y >= searchHeight + pad else { return nil }
-        let listY = point.y - (searchHeight + pad)
-        let i = Int(listY / rowHeight)
-        return (i >= 0 && i < rows.count) ? i : nil
+        let listY = point.y - searchHeight - topInset
+        guard listY >= 0, listY < CGFloat(rows.count) * rowHeight else { return nil }
+        let index = Int(listY / rowHeight)
+        return rowFrame(index).contains(point) ? index : nil
     }
 
     override func mouseMoved(with event: NSEvent) {
@@ -160,7 +166,10 @@ final class SwitcherView: NSView {
     }
 
     private func configureSearchField() {
-        searchField.cell = CenteredSearchCell(textCell: "")
+        let cell = CenteredSearchCell(textCell: "")
+        cell.blinks = true
+        searchField.cell = cell
+        searchField.setAccessibilityLabel("Search open windows")
         searchField.isEditable = true
         searchField.isSelectable = true
         searchField.isBordered = false
@@ -170,7 +179,7 @@ final class SwitcherView: NSView {
         searchField.cell?.wraps = false
         searchField.cell?.isScrollable = true
         searchField.font = SwitcharooSearchMetrics.font
-        searchField.textColor = Theme.fg
+        searchField.textColor = .labelColor
         searchField.alignment = .left
         refreshThemeColors()
         addSubview(searchField)
@@ -183,12 +192,13 @@ final class SwitcherView: NSView {
     /// a light-gray placeholder invisible on the dark panel. Called on every
     /// show().
     func refreshThemeColors() {
-        searchField.textColor = Theme.fg
+        searchField.textColor = .labelColor
         searchField.placeholderAttributedString = nil
         searchField.placeholderString = ""
     }
 
     private func layoutSearchField() {
+        guard !quickMode else { return }
         let h = SwitcharooSearchMetrics.fieldHeight
         searchField.frame = NSRect(
             x: SwitcharooSearchMetrics.leading,
@@ -236,32 +246,17 @@ final class SwitcherView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        if !quickMode {
+            drawWindowSearch()
+            return
+        }
         Theme.bg.setFill()
-        let path = NSBezierPath(roundedRect: bounds, xRadius: 21, yRadius: 21)
-        path.fill()
+        NSBezierPath(roundedRect: bounds, xRadius: 21, yRadius: 21).fill()
         Theme.line.setStroke()
         NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 20.5, yRadius: 20.5).stroke()
-
-        // If the panel collapsed to just the search bar, don't draw a divider
-        // or any list area.
-        let hasContent = !rows.isEmpty || emptyMessage != nil
-        guard hasContent else { return }
-
-        // Divider between search bar and rows. In quick mode the search bar
-        // is hidden (searchHeight == 0) so there's nothing to divide.
-        if searchHeight > 0 {
-            Theme.line.setFill()
-            NSRect(x: 0, y: searchHeight, width: bounds.width, height: 1).fill()
-        }
-
-        if rows.isEmpty, let msg = emptyMessage {
-            let emptyAttrs: [NSAttributedString.Key: Any] = [
-                .font: SwitcharooTypography.font(size: textFontSize),
-                .foregroundColor: Theme.dim,
-            ]
-            (msg as NSString).draw(
-                at: NSPoint(x: pad + 4, y: searchHeight + 14),
-                withAttributes: emptyAttrs)
+        if let msg = emptyMessage {
+            (msg as NSString).draw(at: NSPoint(x: 18, y: 14), withAttributes: [
+                .font: SwitcharooTypography.font(size: textFontSize), .foregroundColor: Theme.dim])
             return
         }
 
@@ -308,8 +303,8 @@ final class SwitcherView: NSView {
 
         let now = CACurrentMediaTime()
         for (i, r) in rows.enumerated() {
-            let y = searchHeight + pad + CGFloat(i) * rowHeight
-            let row = NSRect(x: horizontalPad, y: y, width: bounds.width - 2 * horizontalPad, height: rowHeight)
+            let row = rowFrame(i)
+            let y = row.minY
             if i == selected {
                 Theme.sel.setFill()
                 NSBezierPath(
@@ -354,6 +349,70 @@ final class SwitcherView: NSView {
                 x: titleX, y: y + textY,
                 width: row.maxX - rightInset - titleX, height: lineHeight)
             titleAttr.draw(in: titleRect)
+        }
+    }
+}
+
+extension SwitcherView {
+    private static let magnifier = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)
+    private static let lensSize = NSImage.SymbolConfiguration(pointSize: 21, weight: .regular)
+    private static let windowFallback = NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil)
+    private func drawWindowSearch() {
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let ink = NSColor(white: dark ? 0.94 : 0.10, alpha: 1)
+        let muted = NSColor(white: dark ? 0.68 : 0.42, alpha: 1)
+        let radius = Workspace.shared.currentRadius
+        NSColor(white: dark ? 0.137 : 1, alpha: 1).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+        ink.withAlphaComponent(0.09).setStroke()
+        let inset = max(0, radius - 0.5)
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: inset, yRadius: inset).stroke()
+        let tint = NSImage.SymbolConfiguration(paletteColors: [ink])
+        if let lens = Self.magnifier?.withSymbolConfiguration(Self.lensSize.applying(tint)) {
+            let rect = CGRect(x: 34 - lens.size.width / 2, y: searchHeight / 2 - lens.size.height / 2,
+                              width: lens.size.width, height: lens.size.height)
+            lens.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.72, respectFlipped: true, hints: nil)
+        }
+        if let message = emptyMessage {
+            (message as NSString).draw(at: NSPoint(x: 24, y: searchHeight + 12),
+                                       withAttributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: muted])
+            return
+        }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let secondary = NSMutableParagraphStyle()
+        secondary.alignment = .right
+        secondary.lineBreakMode = .byTruncatingTail
+        let font = NSFont.systemFont(ofSize: 15)
+        let small = NSFont.systemFont(ofSize: 13)
+        let now = CACurrentMediaTime()
+        for (i, item) in rows.enumerated() {
+            let row = rowFrame(i)
+            let flash = max(0, (rowFlashUntil[item.windowID] ?? 0) - now) / flashDuration
+            let alpha = (i == selected ? (dark ? 0.095 : 0.065) : 0) + 0.11 * flash
+            if alpha > 0 {
+                ink.withAlphaComponent(alpha).setFill()
+                NSBezierPath(roundedRect: row.insetBy(dx: 0, dy: 1), xRadius: 11, yRadius: 11).fill()
+            }
+            let symbol = item.icon ?? Self.windowFallback
+            let icon = item.icon == nil || item.commandID != nil ? symbol?.withSymbolConfiguration(tint) : symbol
+            icon?.draw(in: NSRect(x: 23, y: row.midY - 11, width: 22, height: 22), from: .zero,
+                       operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            let title = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            let primary = title.isEmpty ? item.appName : title
+            var right = row.maxX - 15
+            if primary.caseInsensitiveCompare(item.appName) != .orderedSame {
+                let app = highlighted(item.appName, base: [.font: small, .foregroundColor: muted,
+                    .paragraphStyle: secondary], match: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+                                                         .foregroundColor: ink])
+                let width = min(150, ceil(app.size().width) + 2)
+                app.draw(in: CGRect(x: right - width, y: row.midY - 8, width: width, height: 18))
+                right -= width + 20
+            }
+            let text = highlighted(primary, base: [.font: font, .foregroundColor: ink, .paragraphStyle: style],
+                                   match: [.font: NSFont.systemFont(ofSize: 15, weight: .semibold)])
+            let leading = SwitcharooSearchMetrics.leading + 2
+            text.draw(in: CGRect(x: leading, y: row.midY - 9, width: max(0, right - leading), height: 20))
         }
     }
 }

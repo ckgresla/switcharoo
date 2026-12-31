@@ -280,16 +280,28 @@ enum LauncherDiagnostics {
         view.selected = 0
         let window = NSPanel(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = view
-        for quick in [false, true] {
-            view.quickMode = quick
-            view.setFrameSize(
-                CGSize(width: SwitcharooSearchMetrics.panelWidth, height: (quick ? 0 : 50) + 28 + 36 * 3))
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        func capture(_ mode: String, appearance: NSAppearance.Name? = nil) {
+            window.appearance = appearance.flatMap { NSAppearance(named: $0) }
+            window.setContentSize(view.panelSize)
             view.layoutSubtreeIfNeeded()
-            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            precondition(!window.isVisible)
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { fatalError("Missing switcher surface") }
             view.cacheDisplay(in: view.bounds, to: rep)
-            let mode = quick ? "command-tab" : "option-tab"
-            try? rep.representation(using: .png, properties: [:])?.write(
+            try! rep.representation(using: .png, properties: [:])!.write(
                 to: URL(fileURLWithPath: "/tmp/switcharoo-style-" + mode + ".png"))
         }
+        view.quickMode = true
+        capture("command-tab")
+        view.quickMode = false
+        capture("option-tab")
+        capture("window-search", appearance: .aqua)
+        capture("window-search-dark", appearance: .darkAqua)
+        view.query = "notes"
+        view.searchField.stringValue = view.query
+        view.rows = filterWindows(view.rows, query: view.query)
+        capture("window-filter", appearance: .aqua)
+        capture("window-filter-dark", appearance: .darkAqua)
     }
 }
