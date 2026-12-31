@@ -29,7 +29,7 @@ struct LauncherView: View {
         let motion = PanelMotion.current
         VStack(spacing: 0) {
             Group {
-                if model.route != .settings && model.route != .search && model.route != .windowControls
+                if !model.route.isLookup && model.route != .settings && model.route != .search && model.route != .windowControls
                     && model.route != .schedule
                     && model.route != .timers && model.route != .snippets && model.route != .dictation
                 {
@@ -54,6 +54,7 @@ struct LauncherView: View {
                     } else {
                         SwitcharooSettingsView(model: model)
                     }
+                case .lookup(let lookup): LookupPage(lookup: lookup, back: model.back)
                 case .schedule: LauncherScheduleContent(preview: preview)
                 case .timers: LauncherTimersContent(preview: preview)
                 case .calculator: CalculatorWorkspaceView(initialQuery: model.query)
@@ -223,6 +224,7 @@ struct LauncherView: View {
     private var mode: LauncherModel.Intent { model.intent(answer: calculator.hasContent) }
     private var modeName: String {
         switch mode {
+        case .google: return model.lookup?.service ?? "Google"
         case .search: return "Browse commands"
         case .calculator: return "Calculator"
         case .document: return "Open in Reader"
@@ -233,58 +235,11 @@ struct LauncherView: View {
         if mode == .search {
             Image(systemName: "magnifyingglass").font(.system(size: 21))
         } else {
-            Canvas { context, _ in
-                let ink = GraphicsContext.Shading.color(.primary)
-                let style = StrokeStyle(lineWidth: 1.65, lineCap: .round, lineJoin: .round)
-                func line(_ x: CGFloat, _ y: CGFloat, _ right: CGFloat, _ bottom: CGFloat) {
-                    var p = Path()
-                    p.move(to: .init(x: x, y: y))
-                    p.addLine(to: .init(x: right, y: bottom))
-                    context.stroke(p, with: ink, style: style)
-                }
-                switch mode {
-                case .calculator:
-                    context.stroke(Path(roundedRect: CGRect(x: 3, y: 1.6, width: 18, height: 20.8),
-                        cornerRadius: 5.3), with: ink, style: style)
-                    context.fill(Path(roundedRect: CGRect(x: 6.3, y: 5, width: 11.4, height: 4.4),
-                        cornerRadius: 1.6), with: ink)
-                    for y in [13.2, 17.6] {
-                        for x in [7.5, 12.0] {
-                            context.fill(Path(ellipseIn: CGRect(x: x-1.17, y: y-1.17, width: 2.34, height: 2.34)), with: ink)
-                        }
-                    }
-                    line(16.5, 13.1, 16.5, 17.6)
-                case .web:
-                    context.translateBy(x: 12, y: 12)
-                    context.rotate(by: .degrees(18))
-                    var globe = Path(ellipseIn: CGRect(x: -10, y: -10, width: 20, height: 20))
-                    globe.addEllipse(in: CGRect(x: -4.5, y: -10, width: 9, height: 20))
-                    for sign: CGFloat in [-1, 1] {
-                        globe.move(to: .init(x: -9.3, y: 3.5 * sign))
-                        globe.addQuadCurve(to: .init(x: 9.3, y: 3.5 * sign), control: .init(x: 0, y: 1.7 * sign))
-                    }
-                    context.stroke(globe, with: ink, style: .init(lineWidth: 1.45, lineCap: .round))
-                case .document:
-                    var page = Path()
-                    page.move(to: .init(x: 13, y: 2))
-                    page.addLine(to: .init(x: 8, y: 2))
-                    page.addQuadCurve(to: .init(x: 4, y: 6), control: .init(x: 4, y: 2))
-                    page.addLine(to: .init(x: 4, y: 18))
-                    page.addQuadCurve(to: .init(x: 8, y: 22), control: .init(x: 4, y: 22))
-                    page.addLine(to: .init(x: 16, y: 22))
-                    page.addQuadCurve(to: .init(x: 20, y: 18), control: .init(x: 20, y: 22))
-                    page.addLine(to: .init(x: 20, y: 9))
-                    page.closeSubpath()
-                    page.move(to: .init(x: 13, y: 2))
-                    page.addLine(to: .init(x: 13, y: 6))
-                    page.addQuadCurve(to: .init(x: 16, y: 9), control: .init(x: 13, y: 9))
-                    page.addLine(to: .init(x: 20, y: 9))
-                    context.stroke(page, with: ink, style: style)
-                    line(8, 13, 16, 13)
-                    line(8, 17, 13, 17)
-                default: break
-                }
-            }.frame(width: 24, height: 24)
+            if mode == .google, let lookup = model.lookup {
+                Image(systemName: lookup.category.icon).font(.system(size: 20))
+            } else {
+                LauncherGlyph(mode: mode).frame(width: 24, height: 24)
+            }
         }
     }
     private var motionFeedback: Animation? { PanelMotion.current.feedback }
@@ -350,6 +305,13 @@ struct LauncherView: View {
                             Button("Add clock to layout") { workspace.addWidget(.clock) }
                         }
                 }
+            } else if mode == .google {
+                Button(action: chooseSelected) {
+                    HStack(spacing: 6) {
+                        Text(modeName)
+                        Image(systemName: "return").font(.system(size: 12))
+                    }.font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary).fixedSize()
+                }.buttonStyle(LauncherHoverStyle(horizontal: 6, vertical: 6)).help("View results · Return")
             } else if mode == .web || mode == .document {
                 Button(action: chooseSelected) {
                     Image(systemName: mode == .web ? "arrow.up.right" : "return")
@@ -391,7 +353,7 @@ struct LauncherView: View {
         LauncherController.shared.dismiss(restoreFocus: true)
     }
     private func chooseSelected() {
-        if model.staged || mode == .web, let item = results.first {
+        if model.staged || mode == .web || mode == .google, let item = results.first {
             model.choose(item)
             return
         }

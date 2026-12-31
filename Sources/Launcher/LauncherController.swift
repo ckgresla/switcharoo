@@ -139,7 +139,9 @@ final class LauncherController: NSObject, NSWindowDelegate {
     }
     func start() {
         ApplicationCatalog.shared.refresh()
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        var specs = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+        }
         InstallEventHandler(
             GetApplicationEventTarget(),
             { _, event, _ in
@@ -149,13 +151,14 @@ final class LauncherController: NSObject, NSWindowDelegate {
                         event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                         MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr, id.signature == 0x4C4D_4F44
                 else { return OSStatus(eventNotHandledErr) }
+                let pressed = GetEventKind(event) == UInt32(kEventHotKeyPressed)
                 if id.id == 2 {
-                    LauncherController.shared.toggleDictation()
-                } else {
+                    LauncherController.shared.voiceShortcut(pressed: pressed)
+                } else if pressed {
                     LauncherController.shared.toggle()
                 }
                 return noErr
-            }, 1, &spec, nil, &handler)
+            }, 2, &specs, nil, &handler)
         retryShortcut()
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
@@ -165,6 +168,23 @@ final class LauncherController: NSObject, NSWindowDelegate {
             self.panel?.contentView?.layoutSubtreeIfNeeded()
             CalculatorEngine.shared.prewarm()
             switcharooLog("launcher: prewarm=\(String(format: "%.1f",(CACurrentMediaTime()-start)*1000))ms")
+        }
+    }
+    private var voiceKey = VoiceShortcutState()
+    private func voiceShortcut(pressed: Bool) {
+        let voice = Dictation.shared
+        switch voiceKey.event(pressed: pressed, hold: Workspace.shared.config.pushToTalk != false) {
+        case .toggle: toggleDictation()
+        case .begin:
+            if voice.phase == .idle && voice.download == nil { toggleDictation() }
+        case .finish:
+            guard voice.compact && model.route == .dictation else { return }
+            if voice.phase == .recording { voice.finish(insert: true) }
+            else if voice.phase == .preparing || voice.phase == .idle {
+                // A short press must never start recording after release.
+                dismiss(restoreFocus: true)
+            }
+        case .ignore: break
         }
     }
     func toggleDictation() {
@@ -177,6 +197,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         }
     }
     func suspendShortcut() {
+        voiceKey = VoiceShortcutState()
         if let hotkey { UnregisterEventHotKey(hotkey) }
         if let voiceHotkey { UnregisterEventHotKey(voiceHotkey) }
         hotkey = nil
@@ -293,6 +314,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         model.showingPinPicker = false
         if model.route == .dictation { Dictation.shared.cancel(); Dictation.shared.compact = false }
         if model.route == .reader || model.staged { model.clearDocument() }
+        if model.route.isLookup { model.route = .search }
         calculator.suspendClock()
         finishDrag()
         if restoreFocus { previousFocus.restore() }

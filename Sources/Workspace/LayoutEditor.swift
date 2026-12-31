@@ -46,7 +46,7 @@ struct WidgetComposer: View {
     @ObservedObject private var workspace = Workspace.shared
     @State private var kind = WidgetKind.clock
     @State private var zone =
-        CommandLine.arguments.contains("--readme-preview") ? "Europe/London" : TimeZone.current.identifier
+        CommandLine.arguments.contains("--readme-preview") ? "Europe/London" : ClockWidget.systemZone
     @State private var label = ""
     @State private var background = true
     @State private var always = false
@@ -66,6 +66,8 @@ struct WidgetComposer: View {
             }
             if kind == .clock {
                 Picker("Time zone", selection: $zone) {
+                    Text("Follow system time zone").tag(ClockWidget.systemZone)
+                    Divider()
                     ForEach(TimeZone.knownTimeZoneIdentifiers, id: \.self) { id in
                         Text(id.replacingOccurrences(of: "_", with: " ")).tag(id)
                     }
@@ -91,7 +93,7 @@ struct WidgetComposer: View {
                     let panel = LauncherController.shared.panel
                     let screen = panel?.screen ?? NSScreen.main
                     if workspace.addWidget(
-                        kind, label: label, zone: kind == .clock ? zone : TimeZone.current.identifier,
+                        kind, label: label, zone: kind == .clock ? zone : ClockWidget.systemZone,
                         display: screen.map(Desktop.displayID) ?? 0, background: background, always: always,
                         area: screen?.visibleFrame, avoiding: panel?.frame)
                     {

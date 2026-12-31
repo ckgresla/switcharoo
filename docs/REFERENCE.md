@@ -15,12 +15,16 @@ The default shortcut is ⌥⌘Space. Existing shortcuts are preserved. To use �
 | ⌘Tab | Cycle and release Command to switch |
 | Shift with either switcher | Reverse direction |
 | ⇧⌘D | Begin dictation for review |
-| ⌥Space | Start dictation or finish and insert |
+| ⌥Space | Hold to dictate, release to insert |
 | Esc | Clear a Settings filter, go back one page, or dismiss the launcher |
 
 The default bar is 600 × 72 points with a blinking caret and a waveform button. The leading symbol changes with the input. Enter copies an answer, opens an HTTP(S) URL in the default browser, or opens a staged document. Bare domains use HTTPS. Dismissing the launcher preserves an unfinished query by default. Submitting clears it. Temporary documents are discarded on dismissal.
 
-Use **Settings · General** to change appearance, motion, corners, login behavior and query retention. Type to filter the current page. ↑ and ↓ move, Return activates the selected row and Esc returns to the previous level. **Search** toggles applications, window commands, layouts, calculator, links, utility tools, snippets and appearance results. Settings stays reachable. **Menu bar** controls Switcharoo's own status menu. Click the arrows to reorder enabled commands or press ⌥Return to move down and ⇧⌥Return to move up.
+Use **Settings · General** to change appearance, animations, corners, login behavior and query retention. Type to filter the current page. ↑ and ↓ move, Return activates the selected row and Esc returns to the previous level. **Search** toggles applications, window commands, layouts, calculator, links, Google lookups, utility tools, snippets and appearance results. Settings stays reachable. **Menu bar** controls Switcharoo's own status menu. Click the arrows to reorder enabled commands or press ⌥Return to move down and ⇧⌥Return to move up.
+
+## Google lookups
+
+The launcher recognizes `weather in London`, `stock Apple`, `$AAPL`, `BA1444 tomorrow` and `time from Paris to Lyon by car`. Press Return or click the lookup control to send that query to Google in a nonpersistent WebKit session. Esc returns to the original query. **Open in browser** (⌘Return) opens the page externally. A selected external result needs confirmation. Google controls availability, consent, freshness, and formatting. The embedded pages cannot feed figures back into an equation. Turn recognition off in **Settings · Search · Google lookups**. Workspaces saved with an older source list can opt in there.
 
 ## Layout and configuration
 
@@ -30,7 +34,7 @@ In **Settings · General**, drag the Corners slider to preview a radius from 0 t
 
 Search results can grow upward near a screen edge. The input returns to its saved position when leaving a tall page.
 
-Add clocks with time zones, a date or a short note. Each of the 12 available widget slots has an optional background and an **Always show** switch. The default is to appear with the launcher. Right-click the time result to add a local clock. Right-click a widget to remove it.
+Add clocks with time zones, a date or a short note. Local clocks use `"zone": "system"`. The clock picker defaults to **Follow system time zone**. Explicit city clocks keep their zone. Date widgets, `now`, the bar clock and Schedule follow macOS. The calculator worker restarts on the next evaluation after a time zone change. Each of the 12 available widget slots has an optional background and an **Always show** switch. The default is to appear with the launcher. Right-click the time result to add a local clock. Right-click a widget to remove it.
 
 The directory is `~/Library/Application Support/switcharoo`. **Advanced** reveals or reloads the configuration. For external edits, start from a copy of `workspace.json`, or generate defaults for a new file. Validate the candidate before replacing the file atomically and sending the reload notification.
 
@@ -53,7 +57,7 @@ Snippets are stored separately as plaintext in `snippets.json`. Use ⌘F to sear
 
 ## Voice
 
-**⌥Space** starts recording in a small system-wide panel. Press it again or click the checkmark to copy and request Paste in the previous app. Esc cancels. Paste needs Accessibility and the original app to regain focus. If another app owns the shortcut, release it there or change **Settings · Shortcuts · Voice Transcription**. Your saved binding takes precedence.
+Hold **⌥Space** to record in a small system-wide panel. Release to insert. Under **Settings · Voice**, disable **Hold shortcut to talk** to press once to start and again to finish. **Copy only** leaves the dictation on the clipboard. **Restore clipboard after pasting** restores previous items if the clipboard has not changed. The configuration keys are `pushToTalk`, `copyVoiceOnly` and `restoreVoiceClipboard`. Esc cancels. Paste needs Accessibility and the original app to regain focus. If another app owns the shortcut, release it there or change **Settings · Shortcuts · Voice Transcription**. Your saved binding takes precedence.
 
 Open **Voice Transcription** in the launcher to record for review. Use the history icon (⇧⌘H) to search recent text, copy a row, open and edit an entry, save with ⌘S, or delete it. Esc steps back to your current draft. History records each finished utterance before delivery, even when the previous app does not accept Paste. A combined review draft is separate from individual recordings.
 
@@ -85,7 +89,7 @@ See [calculator coverage](../CALCULATOR_PARITY.md) for examples, actions, tests 
 
 Enable **Settings · Advanced · Show active timers in bar** to show the soonest remaining time and the number of other running timers. Click the indicator for the complete list. The same page controls the clock and voice button.
 
-**Timers** opens a list with the newest timer first. Press ⌘N or click **+** to create a timer. Type minutes or `mm:ss` or `hh:mm:ss` and press Return. The ring pauses or resumes a timer. The menu beside the time offers Rename, Restart and Delete. The app supports presets, custom durations from one second to 24 hours, pause/resume, persisted deadlines, and local notifications. Sleep does not slow the countdown. Notifications require macOS permission; when disabled, Switcharoo plays a sound at completion while it is running. Up to 64 independent named timers can run together. Each has separate pause/resume, restart, deletion, and notification state. System notification delivery may be affected by Focus settings.
+**Timers** opens a list with the newest timer first. Press ⌘N or click **+** to create a timer. Type minutes or `mm:ss` or `hh:mm:ss` and press Return. Drag the minute scale, click a mark or use arrow keys on the focused scale. The circle on the left pauses or resumes a timer. The menu beside the time offers Rename, Restart and Delete. The app supports custom durations from one second to 24 hours, pause/resume, persisted deadlines, and local notifications. Sleep does not slow the countdown. Notifications require macOS permission; when disabled, Switcharoo plays a sound at completion while it is running. Up to 64 independent named timers can run together. Each has separate pause/resume, restart, deletion, and notification state. System notification delivery may be affected by Focus settings.
 
 Native tool windows share `ToolWindowHost`; new utilities can register a SwiftUI view without coupling it to window enumeration or the AX executor.
 
@@ -112,6 +116,8 @@ LONG_VOICE_TEST=1 VOICE_TEST=1 ./scripts/check.sh
 ```
 
 The check script runs Rust tests and Swift checks, stages and verifies a signed app, tests the calculator worker and checks the workspace and Settings with hidden native views. An AppKit session is required. The voice option needs an installed model and uses synthetic speech. The long test also checks that 208 seconds of speech survive chunking and a read from a temporary history database. To exercise a fresh model download in a temporary folder, run `cargo test --manifest-path lib/handy/Cargo.toml --release --locked fresh_install -- --ignored`.
+
+Run `.build/switcharoo.app/Contents/MacOS/switcharoo --lookup-check` to load a sample London weather query from Google in a hidden web view. This opt-in diagnostic needs a network connection.
 
 The walkthrough script uses the staged bundle and offscreen sample panels. It generates `assets/switcharoo-demo.mp4` with scripted cursor movements and transitions, then verifies frame timing and keyframe spacing. It needs access to the macOS H.264 encoder. For local development only, `DESKTOP_TESTS=1 ./scripts/check.sh` additionally takes focus, opens a temporary fullscreen Space and moves disposable fixture windows. It requires Accessibility. Do not run it while the desktop is in use.
 

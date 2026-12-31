@@ -2,6 +2,25 @@ import Foundation
 
 @main struct CalculatorModelTests {
     @MainActor static func main() async throws {
+        let center = NotificationCenter()
+        let instant = Date().addingTimeInterval(86400)
+        var zone = TimeZone(identifier: "Pacific/Honolulu")!
+        let local = SystemTime(center: center, now: { instant }, readZone: { zone })
+        let live = CalculatorModel(clock: local, evaluate: { _,_ in fatalError("clock must be local") })
+        live.update("now")
+        let original = live.answer?.value
+        let old = zone
+        zone = TimeZone(identifier: "Europe/Paris")!
+        center.post(name: .NSSystemTimeZoneDidChange, object: nil)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        precondition(live.answer?.value != original && live.canCopy)
+        let east = TimeZone(identifier: "Pacific/Kiritimati")!
+        let moved = SystemTime.rebase(day: instant, previous: instant, now: instant, from: old, to: east)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = east
+        precondition(cal.startOfDay(for: instant) == moved)
+        live.update("")
+        print("System time zone refresh and travel across midnight passed")
         var calls: [(String,(CalculatorResponse)->Void)] = []
         let clock = CalculatorModel(evaluate:{ _,_ in fatalError("now must not wait for IPC") })
         clock.update("NOW")

@@ -2,13 +2,14 @@ import Combine
 import Foundation
 
 enum SearchSource: String, CaseIterable, Codable, Identifiable {
-    case applications, windows, layouts, calculator, links, tools, snippets, appearance
+    case applications, windows, layouts, calculator, links, google, tools, snippets, appearance
     var id: String { rawValue }
     var title: String {
         switch self {
         case .windows: return "Window commands"
         case .layouts: return "Saved layouts"
         case .links: return "Web addresses"
+        case .google: return "Google lookups"
         case .tools: return "Schedule, timers and dictation"
         default: return rawValue.capitalized
         }
@@ -20,6 +21,7 @@ enum SearchSource: String, CaseIterable, Codable, Identifiable {
         case .layouts: return "rectangle.3.group"
         case .calculator: return "function"
         case .links: return "link"
+        case .google: return "globe"
         case .tools: return "wrench.and.screwdriver"
         case .snippets: return "text.quote"
         case .appearance: return "circle.lefthalf.filled"
@@ -93,7 +95,12 @@ enum CornerStyle: String, Codable, CaseIterable {
 }
 struct ClockWidget: Codable, Equatable, Identifiable {
     var id = UUID()
+    static let systemZone = "system"
     var zone: String
+    func resolvedZone(local: TimeZone) -> TimeZone {
+        if kind == .date || zone == Self.systemZone { return local }
+        return TimeZone(identifier: zone) ?? local
+    }
     var label: String
     var x = 0.5
     var y = 0.8
@@ -118,6 +125,9 @@ struct WorkspaceConfiguration: Codable, Equatable {
     var showTimers: Bool?
     var showVoice: Bool?
     var saveDictations: Bool?
+    var pushToTalk: Bool?
+    var restoreVoiceClipboard: Bool?
+    var copyVoiceOnly: Bool?
     var corners: CornerStyle?
     var radius: Double?
     var motion: PanelMotion?
@@ -141,7 +151,7 @@ struct WorkspaceConfiguration: Codable, Equatable {
             throw WorkspaceError("Check the version, duplicate entries and 12-widget limit.")
         }
         for clock in clocks {
-            guard TimeZone(identifier: clock.zone) != nil, (1...36).contains(clock.label.count),
+            guard clock.zone == ClockWidget.systemZone || TimeZone(identifier: clock.zone) != nil, (1...36).contains(clock.label.count),
                 (0...1).contains(clock.x), (0...1).contains(clock.y)
             else {
                 throw WorkspaceError("Use a valid time zone, a short label and coordinates from 0 to 1.")
@@ -294,10 +304,10 @@ enum PasteIntent {
 
 extension Workspace {
     @discardableResult func addWidget(
-        _ kind: WidgetKind, label: String = "", zone: String = TimeZone.current.identifier, display: UInt32 = 0,
+        _ kind: WidgetKind, label: String = "", zone: String = ClockWidget.systemZone, display: UInt32 = 0,
         background: Bool = true, always: Bool = false, area: CGRect? = nil, avoiding: CGRect? = nil
     ) -> Bool {
-        let city =
+        let city = zone == ClockWidget.systemZone ? "Local" :
             zone.split(separator: "/").last.map { String($0).replacingOccurrences(of: "_", with: " ") } ?? "Local"
         let name = label.isEmpty ? (kind == .clock ? city : kind == .date ? "Date" : "Note") : label
         return edit { cfg in

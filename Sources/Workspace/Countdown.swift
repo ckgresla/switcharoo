@@ -257,54 +257,32 @@ struct CountdownView: View {
             .tint(ToolStyle.accent(scheme)).animation(motion.animation, value: composing)
             .onExitCommand(perform: back)
     }
-    private func step(_ delta: Int) {
-        let seconds = Int(TimerDuration.seconds(model.draftDuration) ?? 0)
-        model.draftDuration = TimerDuration.display(Double(min(86400, max(1, seconds + delta))))
-    }
     private var composer: some View {
-        let seconds = TimerDuration.seconds(model.draftDuration)
-        return VStack(alignment: .leading, spacing: 0) {
-            Spacer(minLength: 6)
-            HStack(spacing: 12) {
-                TextField("00:00", text: $model.draftDuration).textFieldStyle(.plain)
-                    .font(.system(size: 52, weight: .regular, design: .rounded)).monospacedDigit()
-                    .focused($durationFocus)
-                    .accessibilityLabel("Duration in minutes, minutes and seconds, or hours, minutes and seconds")
-                    .onSubmit(add)
-                QuietIcon(name: "minus", title: "Subtract one minute") { step(-60) }.disabled(seconds == 1)
-                QuietIcon(name: "plus", title: "Add one minute") { step(60) }.disabled(seconds == 86400)
+        let valid = TimerDuration.seconds(model.draftDuration) != nil
+        return VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            TextField("Timer name", text: $model.draftName).textFieldStyle(.plain)
+                .font(.system(size: 17, weight: .medium)).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center).onSubmit(add)
+            TextField("00:00", text: $model.draftDuration).textFieldStyle(.plain)
+                .font(.system(size: 68, weight: .light)).monospacedDigit()
+                .multilineTextAlignment(.center).focused($durationFocus)
+                .accessibilityLabel("Duration in minutes, minutes and seconds, or hours, minutes and seconds")
+                .onSubmit(add).padding(.top, 2)
+            if !valid {
+                Text("Use minutes, mm:ss or h:mm:ss up to 24 hours.").font(.caption).foregroundStyle(.secondary)
             }
-            HStack(spacing: 8) {
-                ForEach([1, 5, 10, 15, 25, 45, 60], id: \.self) { minutes in
-                    let selected = seconds == Double(minutes * 60)
-                    Button {
-                        model.draftDuration = TimerDuration.display(Double(minutes * 60))
-                    } label: {
-                        Text(minutes == 60 ? "1h" : "\(minutes)m").font(.system(size: 14, weight: .medium))
-                            .frame(maxWidth: .infinity).frame(height: 34)
-                            .foregroundStyle(selected ? Color.primary : .secondary)
-                            .background(.primary.opacity(selected ? 0.095 : 0), in: Capsule())
-                    }.buttonStyle(LauncherHoverStyle(radius: 17))
-                }
-            }.padding(.top, 16)
+            MinuteRuler(duration: $model.draftDuration).frame(maxWidth: 470).padding(.top, 24)
             Spacer(minLength: 12)
-            HStack(spacing: 10) {
-                Image(systemName: "tag").foregroundStyle(.secondary)
-                TextField("Timer name", text: $model.draftName).textFieldStyle(.plain)
-                    .font(.system(size: 16)).onSubmit(add)
-                Button(action: add) {
-                    HStack(spacing: 9) {
-                        Text("Start").font(.system(size: 15, weight: .medium))
-                        Image(systemName: "return").font(.system(size: 12)).opacity(0.68)
-                    }.padding(.horizontal, 20).frame(height: 40)
-                        .foregroundStyle(ToolStyle.background(scheme)).background(ToolStyle.accent(scheme), in: Capsule())
-                }.buttonStyle(.plain).keyboardShortcut(.defaultAction).disabled(seconds == nil)
-                    .opacity(seconds == nil ? 0.45 : 1)
-            }
-            if seconds == nil {
-                Text("Enter minutes or mm:ss, up to 24 hours.").font(.caption).foregroundStyle(.secondary)
-            }
-        }.padding(.horizontal, 32).padding(.bottom, 28)
+            Button(action: add) {
+                HStack(spacing: 9) {
+                    Image(systemName: "play.fill").font(.system(size: 12))
+                    Text("Start").font(.system(size: 16, weight: .medium))
+                }.frame(width: 124, height: 44)
+                    .foregroundStyle(ToolStyle.background(scheme)).background(ToolStyle.accent(scheme), in: Capsule())
+            }.buttonStyle(LauncherHoverStyle(radius: 22)).keyboardShortcut(.defaultAction)
+                .disabled(!valid).opacity(valid ? 1 : 0.4)
+        }.padding(.horizontal, 24).padding(.bottom, 30)
     }
     private func add() {
         guard let seconds = TimerDuration.seconds(model.draftDuration) else { return }
@@ -320,6 +298,7 @@ private struct CountdownRow: View {
     let timer: NamedCountdown
     @State private var renaming = false
     @State private var title = ""
+    @Environment(\.colorScheme) private var scheme
     @FocusState private var nameFocus: Bool
     private var state: CountdownState { timer.state }
     private var action: String { state.finished ? "Restart" : state.running ? "Pause" : "Resume" }
@@ -341,34 +320,38 @@ private struct CountdownRow: View {
                     model.resume(timer.id)
                 }
             } label: {
-                ZStack {
-                    Circle().stroke(.primary.opacity(0.105), lineWidth: 2.5)
-                    Circle().trim(from: 0, to: min(1, remaining / max(1, state.duration)))
-                        .stroke(
-                            .primary.opacity(state.running ? 0.94 : 0.38),
-                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round)
-                        ).rotationEffect(.degrees(-90))
-                    Image(
-                        systemName: state.finished
-                            ? "arrow.counterclockwise" : state.running ? "pause.fill" : "play.fill"
-                    )
-                    .font(.system(size: 14, weight: .medium))
-                }.frame(width: 41, height: 41).padding(4).contentShape(Circle())
-            }.buttonStyle(LauncherHoverStyle(radius: 25)).help(action).accessibilityLabel(
-                action + " " + timer.displayName)
-            VStack(alignment: .leading, spacing: 5) {
-                if renaming {
-                    TextField("Timer", text: $title).textFieldStyle(.plain).focused($nameFocus)
-                        .onSubmit(rename).onChange(of: nameFocus) { _, active in if !active { rename() } }
-                } else {
-                    Text(timer.displayName).font(.system(size: 17, weight: .medium)).lineLimit(1).onTapGesture(
-                        count: 2, perform: edit)
+                Image(systemName: state.finished ? "arrow.counterclockwise" : state.running ? "pause.fill" : "play.fill")
+                    .font(.system(size: 14, weight: .medium)).frame(width: 38, height: 38)
+                    .foregroundStyle(state.running ? ToolStyle.background(scheme) : Color.primary)
+                    .background(state.running ? ToolStyle.accent(scheme) : Color.primary.opacity(0.065), in: Circle())
+                    .contentShape(Circle())
+            }.buttonStyle(LauncherHoverStyle(radius: 19)).help(action).accessibilityLabel(action + " " + timer.displayName)
+            VStack(spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    if renaming {
+                        TextField("Timer", text: $title).textFieldStyle(.plain).focused($nameFocus)
+                            .onSubmit(rename).onChange(of: nameFocus) { _, active in if !active { rename() } }
+                    } else {
+                        Text(timer.displayName).font(.system(size: 17, weight: .medium)).lineLimit(1)
+                            .onTapGesture(count: 2, perform: edit)
+                    }
+                    if !state.running {
+                        Text(detail).foregroundStyle(.secondary).font(.system(size: 13)).fixedSize()
+                    }
+                    Spacer(minLength: 4)
+                    Text(TimerDuration.display(remaining)).font(.system(size: 22, weight: .regular)).monospacedDigit()
+                        .foregroundStyle(state.running ? Color.primary : Color.secondary).fixedSize()
                 }
-                Text(detail).foregroundStyle(.secondary).font(.system(size: 13))
-            }
-            Spacer(minLength: 6)
-            Text(TimerDuration.display(remaining)).font(.system(size: 29, weight: .regular)).monospacedDigit()
-                .foregroundStyle(state.running ? Color.primary : Color.secondary).fixedSize()
+                GeometryReader { proxy in
+                    let fraction = min(1, remaining / max(1, state.duration))
+                    Capsule().fill(.primary.opacity(0.08))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(.primary.opacity(state.running ? 0.84 : 0.28))
+                                .frame(width: max(0, proxy.size.width * fraction))
+                                .animation(PanelMotion.current.feedback, value: fraction)
+                        }
+                }.frame(height: 3)
+            }.help(detail)
             Menu {
                 Button("Rename", action: edit)
                 Button("Restart") { model.restart(timer.id) }

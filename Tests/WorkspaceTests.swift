@@ -63,6 +63,9 @@ import Foundation
                 $0.clocks[2].alwaysVisible = true
             })
         let saved = Workspace(directory: temp).config
+        let tokyo = TimeZone(identifier: "Asia/Tokyo")!
+        precondition(saved.clocks[2].resolvedZone(local: tokyo) == tokyo)
+        precondition(saved.clocks[0].resolvedZone(local: tokyo).identifier == "Europe/London")
         precondition(saved.position?.frame(size: bar.size, on: area) == bar && saved.corners == .flat)
         precondition(!saved.clocks[1].hasBackground && !saved.clocks[1].visible(launcher: false))
         precondition(saved.clocks[1].visible(launcher: true) && saved.clocks[2].visible(launcher: false))

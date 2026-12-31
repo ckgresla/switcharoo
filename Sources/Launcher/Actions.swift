@@ -70,6 +70,7 @@ struct LauncherItemAction: Identifiable {
                 run: { model.choose(item) })
         ]
         if case .route(.reader) = item.action { return actions }
+        if case .route(.lookup) = item.action { return actions }
         if case .snippet(let id) = item.action, let item = Workspace.shared.snippets.first(where: { $0.id == id })
         {
             actions.append(

@@ -1,5 +1,6 @@
 import AppKit
 import EventKit
+import Combine
 import SwiftUI
 
 struct ScheduleCalendar: Identifiable {
@@ -38,9 +39,20 @@ final class ScheduleModel: ObservableObject {
     private var observer: NSObjectProtocol?
     private var activationObserver: NSObjectProtocol?
     private var generation = 0
+    private var clockChanges: AnyCancellable?
     init(preview: Bool = false) {
         isPreview = preview
         guard !preview else { return }
+        var zone = SystemTime.shared.zone
+        var previous = Date()
+        clockChanges = SystemTime.shared.$zone.dropFirst().sink { [weak self] new in
+            guard let self else { return }
+            let instant = Date()
+            self.date = SystemTime.rebase(day: self.date, previous: previous, now: instant, from: zone, to: new)
+            previous = instant
+            zone = new
+            self.refresh()
+        }
         observer = NotificationCenter.default.addObserver(
             forName: .EKEventStoreChanged, object: store, queue: .main
         ) { [weak self] _ in self?.refresh() }

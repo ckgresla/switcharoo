@@ -15,6 +15,9 @@ final class CalculatorModel: ObservableObject {
     private let evaluate: Evaluator
     private let liveClock: Bool
     private var minuteTimer: Timer?
+    private let clock: SystemTime
+    private var clockUpdates: AnyCancellable?
+    private var suspended = false
     private let timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.timeStyle = .short
@@ -22,12 +25,14 @@ final class CalculatorModel: ObservableObject {
         return formatter
     }()
     func suspendClock() {
+        suspended = true
         minuteTimer?.invalidate()
         minuteTimer = nil
     }
     private func updateTime() {
-        let now = Date()
-        timeFormatter.timeZone = .current
+        let now = clock.now()
+        timeFormatter.locale = .autoupdatingCurrent
+        timeFormatter.timeZone = clock.zone
         let value = timeFormatter.string(from: now)
         let answer = CalculatorAnswer(value: value, raw: value, kind: "Date & time")
         commit(.init(result: answer), text: query, snapshots: [], current: generation)
@@ -46,15 +51,22 @@ final class CalculatorModel: ObservableObject {
     var canCopy: Bool { !pending && query == evaluatedQuery && answer?.canCopy == true }
     var hasContent: Bool { answer != nil || error != nil || hasRates }
     init(
-        liveClock: Bool = true,
+        liveClock: Bool = true, clock: SystemTime = .shared,
         evaluate: @escaping Evaluator = { CalculatorEngine.shared.evaluate($0, completion: $1) },
         rateProvider: @escaping RateProvider = {
             try await ExchangeRateService.shared.quote(source: $0, target: $1, forceRefresh: $2)
         }
     ) {
         self.liveClock = liveClock
+        self.clock = clock
         self.evaluate = evaluate
         self.rateProvider = rateProvider
+        if liveClock {
+            clockUpdates = clock.$zone.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+                guard let self, !self.suspended, !self.query.isEmpty else { return }
+                if !self.hasRates { self.update(self.query, force: true) }
+            }
+        }
     }
     deinit {
         minuteTimer?.invalidate()
@@ -70,6 +82,7 @@ final class CalculatorModel: ObservableObject {
     func update(_ text: String, force: Bool = false) {
         guard force || text != query else { return }
         suspendClock()
+        suspended = false
         query = text
         generation += 1
         let current = generation

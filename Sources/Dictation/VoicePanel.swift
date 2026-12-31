@@ -136,6 +136,7 @@ struct DictationPage: View {
                     }.buttonStyle(.plain).disabled(voice.phase != .idle)
                     Spacer()
                     Text(workspace.config.saveDictations == false ? "History off" : "Saved locally")
+                    Text(workspace.config.pushToTalk == false ? "Toggle" : "Hold")
                     LauncherKeycap(text: WMRecorderButton.label(shortcuts.configuration[.dictation]))
                 }
             }.buttonStyle(ToolButton()).font(.system(size: 13)).foregroundStyle(.secondary)

@@ -3,9 +3,10 @@ import Combine
 import SwiftUI
 
 struct BarTime: View {
+    @ObservedObject private var system = SystemTime.shared
     var body: some View {
         TimelineView(.everyMinute) { context in
-            Text(context.date, format: .dateTime.weekday(.abbreviated).hour().minute())
+            Text(context.date, format: .dateTime.weekday(.abbreviated).hour().minute()).environment(\.timeZone, system.zone)
                 .monospacedDigit().font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
         }
     }
@@ -27,6 +28,7 @@ struct TimeAnswer: View {
 }
 
 struct ClockFace: View {
+    @ObservedObject private var system = SystemTime.shared
     var clock: ClockWidget
     @Environment(\.colorScheme) private var scheme
     var body: some View {
@@ -36,7 +38,7 @@ struct ClockFace: View {
                 case .clock:
                     Text(clock.label).font(.system(size: 13)).opacity(0.72).lineLimit(1)
                     let style = Date.FormatStyle(date: .omitted, time: .shortened,
-                        timeZone: TimeZone(identifier: clock.zone) ?? .current)
+                        timeZone: clock.resolvedZone(local: system.zone))
                     TimeAnswer(value: context.date.formatted(style))
                 case .date:
                     Text(context.date, format: .dateTime.weekday(.wide)).font(.system(size: 13)).opacity(0.72)
@@ -45,7 +47,7 @@ struct ClockFace: View {
                 case .text:
                     Text(clock.label).font(.system(size: 17, weight: .medium)).lineLimit(2)
                 }
-            }.environment(\.timeZone, TimeZone(identifier: clock.zone) ?? .current)
+            }.environment(\.timeZone, clock.resolvedZone(local: system.zone))
         }.padding(.horizontal, 18).frame(width: 204, height: 78, alignment: .leading)
             .foregroundStyle(clock.hasBackground ? Color.primary : .white)
             .shadow(color: clock.hasBackground ? .clear : .black.opacity(0.85), radius: 2, y: 1)

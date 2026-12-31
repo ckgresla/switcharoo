@@ -3,6 +3,19 @@ import AppKit
 extension App {
     /// No hotkeys, clipboard writes, microphone access, or global preferences.
     func workspaceChecks() {
+        let board = NSPasteboard.withUniqueName()
+        board.setString("Before", forType: .string)
+        let saved = ClipboardSnapshot(board: board)!
+        board.clearContents()
+        board.setString("Dictated", forType: .string)
+        saved.restore(on: board, ifUnchanged: board.changeCount)
+        precondition(board.string(forType: .string) == "Before")
+        let change = board.changeCount
+        board.clearContents()
+        board.setString("New copy", forType: .string)
+        saved.restore(on: board, ifUnchanged: change)
+        precondition(board.string(forType: .string) == "New copy")
+        board.releaseGlobally()
         let store = Workspace.shared
         let model = LauncherModel()
         precondition(store.directory == nil)
@@ -52,6 +65,16 @@ extension App {
         let link = matches("https://example.com")
         precondition(link.first?.id == "open-url" && model.intent(answer: true) == .web)
         precondition(model.searchHeight(calculator, count: 1) == 0 && model.calculatorQuery.isEmpty)
+        let lookup = matches("weather in London")
+        precondition(lookup.first?.id == "google-lookup" && model.calculatorQuery.isEmpty)
+        precondition(model.intent(answer: true) == .google && model.searchHeight(calculator, count: 1) == 0)
+        model.choose(lookup[0])
+        precondition(model.route.isLookup)
+        model.back()
+        precondition(model.route == .search && model.query == "weather in London")
+        store.edit { $0.sources.removeAll { $0 == .google } }
+        precondition(matches("weather in London").isEmpty && model.lookup == nil)
+        store.edit { $0.sources = SearchSource.allCases }
         calculator.update("")
         model.query = ""
         model.showingCommands = false

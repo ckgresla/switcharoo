@@ -24,3 +24,5 @@ swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" Sources/Di
 .build/voice-archive-tests
 swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" Sources/Switcher/WindowEligibility.swift Tests/WindowEligibilityTests.swift -o .build/window-eligibility-tests
 .build/window-eligibility-tests
+swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" Sources/Launcher/GoogleLookup.swift Tests/LookupTests.swift -o .build/lookup-tests
+.build/lookup-tests

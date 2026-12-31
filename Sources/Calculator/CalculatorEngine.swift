@@ -104,6 +104,8 @@ final class CalculatorEngine {
     static let shared = CalculatorEngine()
     private let queue = DispatchQueue(label: "switcharoo.calculator", qos: .userInitiated)
     private var process: Process?
+    private var workerZone = ""
+    var systemZone: () -> String = { TimeZone.autoupdatingCurrent.identifier }
     private var input: FileHandle?
     private var output: FileHandle?
     private var buffer = Data()
@@ -144,12 +146,16 @@ final class CalculatorEngine {
     }
     private enum WorkerError: Error { case unavailable }
     private func start() -> Bool {
-        if process?.isRunning == true { return true }
+        let zone = systemZone()
+        if process?.isRunning == true && zone == workerZone { return true }
         reset()
         let process = Process()
         let stdin = Pipe()
         let stdout = Pipe()
         process.executableURL = executable
+        // JavaScriptCore and Soulver both cache local calendar data at startup.
+        process.environment = ProcessInfo.processInfo.environment.merging(["TZ": zone]) { _, new in new }
+        workerZone = zone
         process.arguments = ["--calculator-worker"]
         process.standardInput = stdin
         process.standardOutput = stdout

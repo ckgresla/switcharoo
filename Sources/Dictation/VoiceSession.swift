@@ -1,5 +1,19 @@
 import Foundation
 
+struct VoiceShortcutState {
+    enum Action { case begin, finish, toggle, ignore }
+    private var held: Bool?
+    mutating func event(pressed: Bool, hold: Bool) -> Action {
+        if pressed {
+            guard held == nil else { return .ignore }
+            held = hold
+            return hold ? .begin : .toggle
+        }
+        defer { held = nil }
+        return held == true ? .finish : .ignore
+    }
+}
+
 /// Split near pauses. The PCM buffer is reused, and decoded chunks are released
 /// throughout a long recording. The serial decoder preserves speech order.
 final class VoiceSession {

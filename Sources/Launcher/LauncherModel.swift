@@ -5,8 +5,11 @@ import SwiftUI
 
 enum LauncherRoute: Equatable {
     case search, settings, schedule, timers, windowControls, calculator, reader, snippets, dictation
+    case lookup(GoogleLookup)
+    var isLookup: Bool { if case .lookup = self { return true }; return false }
     var title: String {
         switch self {
+        case .lookup(let lookup): return lookup.service
         case .search: return "Switcharoo"
         case .settings: return "Settings"
         case .schedule: return "My Schedule"
@@ -50,10 +53,10 @@ final class LauncherModel: ObservableObject {
     var settingsHeight: CGFloat {
         switch settingsSection {
         case "Layout": return LauncherPlacement.barSize.height
-        case "Voice": return 404
+        case "Voice": return 516
         case "Shortcuts": return 330
         case "Advanced": return 366
-        case "Search": return 460
+        case "Search": return 506
         default: return 628
         }
     }
@@ -99,10 +102,17 @@ final class LauncherModel: ObservableObject {
         if staged { clearDocument() }
         query = text
     }
-    enum Intent { case search, calculator, document, web }
+    private lazy var lookupCache = (query: "", result: Optional<GoogleLookup>.none)
+    var lookup: GoogleLookup? {
+        guard !staged, Workspace.shared.config.sources.contains(.google) else { return nil }
+        if lookupCache.query != query { lookupCache = (query, GoogleLookup.parse(query)) }
+        return lookupCache.result
+    }
+    enum Intent { case search, calculator, document, web, google }
     func intent(answer: Bool) -> Intent {
         if staged { return .document }
         let sources = Workspace.shared.config.sources
+        if lookup != nil { return .google }
         if sources.contains(.links),
             LauncherSearch.webURL(query.trimmingCharacters(in: .whitespacesAndNewlines)) != nil
         {
@@ -117,7 +127,7 @@ final class LauncherModel: ObservableObject {
     }
     func hasInlineResult(_ calculator: CalculatorModel) -> Bool {
         switch intent(answer: calculator.hasContent) {
-        case .document, .web: return true
+        case .document, .web, .google: return true
         case .calculator: return isNow
         case .search: return false
         }
@@ -129,7 +139,7 @@ final class LauncherModel: ObservableObject {
         return CGFloat(min(8, max(1, count)) * 40 + 68)
     }
     var calculatorQuery: String {
-        guard !staged, Workspace.shared.config.sources.contains(.calculator),
+        guard !staged, lookup == nil, Workspace.shared.config.sources.contains(.calculator),
             query.utf8.count <= 1600, LauncherSearch.webURL(query) == nil
         else { return "" }
         return query
@@ -399,7 +409,10 @@ final class LauncherModel: ObservableObject {
         if trimmed.isEmpty { return cachedRanked }
         if cachedQuery == trimmed { return cachedMatches }
         cachedQuery = trimmed
-        if cachedSources.contains(.links), let url = LauncherSearch.webURL(trimmed) {
+        if let lookup {
+            cachedMatches = [.init(id: "google-lookup", title: lookup.category.rawValue,
+                detail: lookup.service, symbol: lookup.category.icon, action: .route(.lookup(lookup)))]
+        } else if cachedSources.contains(.links), let url = LauncherSearch.webURL(trimmed) {
             cachedMatches = [
                 .init(
                     id: "open-url", title: "Open URL", detail: url.absoluteString, symbol: "globe",
@@ -417,6 +430,11 @@ final class LauncherModel: ObservableObject {
         LauncherController.shared.calculator.update("")
     }
     func choose(_ result: LauncherResult) {
+        if case .route(.lookup(let lookup)) = result.action {
+            guard self.lookup == lookup else { return }
+            navigate(.lookup(lookup))
+            return
+        }
         if staged, case .route(.reader) = result.action {
             staged = false
             clearSubmittedQuery()

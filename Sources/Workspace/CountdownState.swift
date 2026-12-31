@@ -88,3 +88,11 @@ enum TimerDuration {
             : String(format: "%02d:%02d", n / 60, n % 60)
     }
 }
+
+enum MinuteScale {
+    static let spacing = 16.0
+    static func select(from seconds: Double, offset: Double) -> Double {
+        let minute = (seconds / 60 + offset / spacing).rounded()
+        return min(1440, max(1, minute)) * 60
+    }
+}

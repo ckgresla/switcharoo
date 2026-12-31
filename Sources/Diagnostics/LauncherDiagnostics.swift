@@ -77,6 +77,8 @@ enum LauncherDiagnostics {
             model.query = "https://example.com"
             await capture("web", 72)
             await capture("web-dark", 72, dark: true)
+            model.query = "weather in London"
+            await capture("lookup", 72)
             model.query = "1GB"
             await capture("size", 220)
             model.query = "1GB per second"
@@ -223,7 +225,10 @@ enum LauncherDiagnostics {
             timers.draftName = "Read"
             await capture("new-timer-light", 394)
             await capture("new-timer", 394, dark: true)
-            timers.draftDuration = "15:00"
+            for minute in (15...24).reversed() {
+                timers.draftDuration = TimerDuration.display(Double(minute * 60))
+                await capture("ruler-\(minute)", 394, dark: true, fast: true)
+            }
             await capture("duration", 394, dark: true)
             timers.creating = false
             timers.now = timers.now.addingTimeInterval(1)

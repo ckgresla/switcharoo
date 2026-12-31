@@ -2,6 +2,13 @@ import Foundation
 
 @main struct VoiceArchiveTests {
     static func main() throws {
+        var key = VoiceShortcutState()
+        precondition(key.event(pressed: true, hold: true) == .begin)
+        precondition(key.event(pressed: true, hold: true) == .ignore)
+        precondition(key.event(pressed: false, hold: true) == .finish)
+        precondition(key.event(pressed: false, hold: true) == .ignore)
+        precondition(key.event(pressed: true, hold: false) == .toggle)
+        precondition(key.event(pressed: false, hold: false) == .ignore)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = VoiceArchive(directory: dir)

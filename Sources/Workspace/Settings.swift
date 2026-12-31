@@ -124,6 +124,18 @@ struct SwitcharooSettingsView: View {
                 enabled: config.saveDictations != false) {
                 workspace.edit { $0.saveDictations = $0.saveDictations == false }
             })
+            items.append(.init(title: "Hold shortcut to talk", symbol: "hand.tap", enabled: config.pushToTalk != false) {
+                workspace.edit { $0.pushToTalk = $0.pushToTalk == false }
+            })
+            items.append(.init(title: "Copy only", symbol: "doc.on.doc", enabled: config.copyVoiceOnly == true) {
+                workspace.edit { $0.copyVoiceOnly = $0.copyVoiceOnly != true }
+            })
+            if config.copyVoiceOnly != true {
+                items.append(.init(title: "Restore clipboard after pasting", symbol: "clipboard",
+                                   enabled: config.restoreVoiceClipboard != false) {
+                    workspace.edit { $0.restoreVoiceClipboard = $0.restoreVoiceClipboard == false }
+                })
+            }
             return items
         case "Advanced":
             return [

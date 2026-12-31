@@ -249,7 +249,13 @@ final class Dictation: ObservableObject {
                 else if output.saveFailed { self.issue = "Couldn’t save to history. Copy your text before closing." }
                 else if output.text.isEmpty { self.issue = "No speech detected." }
                 else if insert, LauncherController.shared.isVisible, LauncherController.shared.model.route == .dictation {
-                    TextDelivery.insert(output.text)
+                    let config = Workspace.shared.config
+                    if config.copyVoiceOnly == true {
+                        TextDelivery.copy(output.text)
+                        LauncherController.shared.dismiss(restoreFocus: true)
+                    } else {
+                        TextDelivery.insert(output.text, restore: config.restoreVoiceClipboard != false)
+                    }
                     return
                 }
                 if !output.text.isEmpty {
@@ -267,9 +273,10 @@ enum TextDelivery {
         NSPasteboard.general.setString(text, forType: .string)
     }
     /// Insert only into the previous app when it actually regains focus.
-    static func insert(_ text: String) {
+    static func insert(_ text: String, restore: Bool = false) {
         let launcher = LauncherController.shared
         let pid = launcher.previousFocus.applicationPID
+        let saved = restore ? ClipboardSnapshot(board: .general) : nil
         copy(text)
         let change = NSPasteboard.general.changeCount
         launcher.dismiss(restoreFocus: true)
@@ -285,6 +292,11 @@ enum TextDelivery {
                 let event = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: down)
                 event?.flags = .maskCommand
                 event?.postToPid(pid)
+            }
+            if let saved {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    saved.restore(on: .general, ifUnchanged: change)
+                }
             }
         }
     }

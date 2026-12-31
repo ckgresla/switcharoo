@@ -9,6 +9,10 @@ extension App {
             WindowDiagnostics.shared.measureIndex()
             return true
         }
+        if CommandLine.arguments.contains("--lookup-check") {
+            lookupCheck()
+            return true
+        }
         if CommandLine.arguments.contains("--workspace-checks") {
             workspaceChecks()
             return true
