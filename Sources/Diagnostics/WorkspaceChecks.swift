@@ -234,6 +234,7 @@ extension App {
         print("Workspace routes and switcher paging passed. 1,000-item search median \(elapsed.sorted()[15]) ms")
         Task { @MainActor in
             await self.checkTemporalTyping()
+            await self.checkTypingCorners()
             await self.checkWindowMotion()
             await self.offscreenSettingsChecks()
             NSApp.terminate(nil)

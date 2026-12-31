@@ -88,6 +88,8 @@ enum LauncherDiagnostics {
                 await capture("animation-stage-dark", model.settingsHeight, dark: true)
                 await component("overlay", CompactVoice(voice: .shared, preview: true)
                     .background(.white, in: Capsule()), width: 172, height: 40)
+                await component("overlay-dark", CompactVoice(voice: .shared, preview: true)
+                    .background(Color(white: 0.137), in: Capsule()).environment(\.colorScheme, .dark), width: 172, height: 40)
                 await component("listening", CompactVoice(voice: .shared, preview: true,
                     sample: "Let’s move the design review to Friday morning.")
                     .background(.white, in: RoundedRectangle(cornerRadius: 24)), width: 392, height: 116)

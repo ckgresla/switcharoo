@@ -2,6 +2,44 @@ import AppKit
 import SwiftUI
 
 extension App {
+    @MainActor func checkTypingCorners() async {
+        let model = LauncherModel()
+        let host = NSHostingView(rootView: LauncherView(model: model, catalog: .shared, manager: .shared,
+                                                        calculator: CalculatorModel(), preview: true))
+        host.sizingOptions = []
+        let panel = NSPanel(contentRect: .init(origin: .zero, size: LauncherPlacement.barSize),
+                            styleMask: .borderless, backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.contentView = host
+        func field(_ node: NSView) -> SearchField? {
+            if let input = node as? SearchField { return input }
+            for child in node.subviews { if let input = field(child) { return input } }
+            return nil
+        }
+        for upward in [false, true] {
+            model.expandsUpward = upward
+            for (text, height) in [("h", 72), ("he", 84), ("hel", 112), ("hell", 184), ("hello", 90), ("", 80)] {
+                model.updateQuery(text)
+                panel.setContentSize(CGSize(width: 600, height: height))
+                try? await Task.sleep(for: .milliseconds(35))
+                host.layoutSubtreeIfNeeded()
+                precondition(!panel.isVisible)
+                let input = field(host)!
+                let center = input.convert(input.bounds, to: host).midY
+                precondition(abs(center - (upward ? host.bounds.height - 36 : 36)) < 1)
+                let image = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+                host.cacheDisplay(in: host.bounds, to: image)
+                for x in [1, image.pixelsWide - 2] {
+                    for y in [1, image.pixelsHigh - 2] {
+                        precondition(image.colorAt(x: x, y: y)!.alphaComponent < 0.1)
+                    }
+                }
+            }
+        }
+        print("Typing hello keeps the field anchored and all four corners clear during expansion in both directions")
+    }
+
     @MainActor func checkWindowMotion() async {
         let window = NSPanel(contentRect: .init(x: 40, y: 40, width: 600, height: 72),
                              styleMask: .borderless, backing: .buffered, defer: false)

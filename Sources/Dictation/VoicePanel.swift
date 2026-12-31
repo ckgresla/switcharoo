@@ -7,30 +7,36 @@ private struct InputLevel: View {
     var small = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var levels = Array(repeating: 0.0, count: 28)
+    // The live text card has room for 86 peaks. The pill uses the newest 31.
+    @State private var levels = Array(repeating: 0.0, count: 86)
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1.0 / 24)) { tick in
-            HStack(spacing: small ? 2 : 2.5) {
-                ForEach(levels.indices, id: \.self) { i in
-                    let level = preview ? abs(sin(Double(i) * 0.32) * cos(Double(i) * 1.73)) : levels[i]
-                    Capsule().frame(width: small ? 2 : 2.7, height: 3 + (small ? 16 : 26) * sqrt(level))
-                }
-            }.frame(maxWidth: .infinity).frame(height: 34)
-            .overlay(alignment: .leading) {
-                let ready = preview || voice.captureReady
-                let rose = scheme == .dark
-                    ? Color(red: 242/255, green: 143/255, blue: 173/255)
-                    : Color(red: 200/255, green: 95/255, blue: 101/255)
-                let elapsed = preview ? 0.36 : max(0, tick.date.timeIntervalSince(voice.started))
-                let pulse = min(1, elapsed.truncatingRemainder(dividingBy: 1.9) / 1.33)
-                Circle().fill(ready ? rose : Color.secondary.opacity(0.32))
+            let ready = preview || voice.captureReady
+            let ink: Color = scheme == .dark ? .white : .black
+            let elapsed = preview ? 0.36 : max(0, tick.date.timeIntervalSince(voice.started))
+            let pulse = min(1, elapsed.truncatingRemainder(dividingBy: 1.9) / 1.33)
+            HStack(spacing: 13) {
+                Circle().fill(ink.opacity(ready ? 1 : 0.22))
                     .frame(width: 7, height: 7)
                     .background {
                         if ready && !reduced && PanelMotion.current != .instant {
-                            Circle().fill(rose.opacity(0.36 * (1 - pulse))).scaleEffect(1 + 2 * pulse)
+                            Circle().fill(ink.opacity(0.24 * (1 - pulse))).scaleEffect(1 + 2 * pulse)
                         }
-                    }.padding(.leading, 15)
-            }
+                    }
+                Canvas { context, size in
+                    let width: CGFloat = small ? 2 : 2.7
+                    let count = min(levels.count, max(2, Int((size.width + 2) / (small ? 4 : 5.2))))
+                    let step = (size.width - width) / CGFloat(count - 1)
+                    for i in 0..<count {
+                        let level = preview ? abs(sin(Double(i) * 0.32) * cos(Double(i) * 1.73))
+                            : levels[levels.count - count + i]
+                        let height = 3 + (small ? 16 : 26) * sqrt(level)
+                        let rect = CGRect(x: CGFloat(i) * step, y: (size.height - height) / 2,
+                                          width: width, height: height)
+                        context.fill(Path(roundedRect: rect, cornerRadius: width / 2), with: .foreground)
+                    }
+                }
+            }.padding(.horizontal, 15).frame(height: 34)
             .onChange(of: tick.date) { _, _ in
                 levels.removeFirst()
                 levels.append(voice.level)

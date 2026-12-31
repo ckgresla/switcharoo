@@ -37,15 +37,16 @@ struct LauncherView: View {
                 }
                 switch model.route {
                 case .search:
-                    if model.expandsUpward {
-                        if hasSearchContent {
-                            searchContent.transition(motion.transition)
-                        }
-                    }
-                    composer
-                    if !model.expandsUpward {
-                        if hasSearchContent {
-                            searchContent.transition(motion.transition)
+                    // The results footer can be taller than the available space
+                    // during a resize. Never let its minimum size move the field
+                    // or grow the rounded background beyond the window.
+                    GeometryReader { bounds in
+                        let bar = LauncherPlacement.barSize.height
+                        let remaining = max(0, bounds.size.height - bar)
+                        VStack(spacing: 0) {
+                            if model.expandsUpward { resultSpace(remaining) }
+                            composer
+                            if !model.expandsUpward { resultSpace(remaining) }
                         }
                     }
                 case .settings:
@@ -122,6 +123,12 @@ struct LauncherView: View {
     }
     private var hasSearchContent: Bool {
         model.searchHeight(calculator, count: (!model.showingCommands && model.query.isEmpty) || calculator.hasContent ? 0 : results.count) > 0
+    }
+    private func resultSpace(_ height: CGFloat) -> some View {
+        ZStack(alignment: model.expandsUpward ? .bottom : .top) {
+            if hasSearchContent { searchContent.transition(PanelMotion.current.transition) }
+        }.frame(maxWidth: .infinity).frame(height: height, alignment: model.expandsUpward ? .bottom : .top)
+            .clipped()
     }
     @ViewBuilder private var searchContent: some View {
         if calculator.plotting {

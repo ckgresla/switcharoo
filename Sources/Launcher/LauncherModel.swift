@@ -145,7 +145,12 @@ final class LauncherModel: ObservableObject {
             if TemporalInput.clockPrefix(query) || TemporalInput.unfinished(query) {
                 return 0
             }
-            if count == 0 && (calculator.isDraft || calculator.query != query) && !calculatorQuery.isEmpty { return 0 }
+            if count == 0 && (calculator.isDraft || calculator.query != query) && !calculatorQuery.isEmpty {
+                // Keep the single fallback row while extending a word. A fresh
+                // calculation still waits for the worker before showing results.
+                let prior = calculator.evaluatedQuery
+                if prior.isEmpty || !query.hasPrefix(prior) || !query.allSatisfy(\.isLetter) { return 0 }
+            }
         }
         return CGFloat(min(8, max(1, count)) * 40 + 72)
     }
