@@ -27,6 +27,11 @@ with tempfile.TemporaryDirectory() as directory:
     via_app = subprocess.check_output([app, "--voice-check"], input=samples, timeout=45)
     assert json.loads(via_app) == lines[0]
     print("Swift to bundled voice helper passed")
+    vocab = json.dumps(dict(language="en", words=["MeetIng"], fillers=["tomorrow"], clean=True)).encode()
+    packet = struct.pack("<I", len(vocab)) + vocab + frame
+    cleaned = json.loads(subprocess.check_output([sys.argv[1], "--dictate"], input=packet, timeout=45))
+    assert "MeetIng" in cleaned and "tomorrow" not in cleaned.lower(), cleaned
+    print("Handy word correction and filler filtering passed")
 
     if os.environ.get("LONG_VOICE_TEST") == "1":
         # Quiet intervals let the same pause detector as the microphone split the stream.

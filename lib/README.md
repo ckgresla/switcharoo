@@ -2,6 +2,8 @@
 
 `handy` is an adapted subset of [Handy v0.9.3](https://github.com/cjpais/Handy/tree/b9925d01972a933544d0344a2e62360580368f18), matching the Parakeet models used by that release. Its app identifier and model catalog come from `src-tauri/tauri.conf.json` and `src-tauri/src/managers/model.rs`. Model discovery, the SHA-256 check and download logic are adapted from that manager. The int8 model load and segment timestamps follow `src-tauri/src/managers/transcription.rs`. The Swift app replaces Tauri's UI and audio capture. The MIT license is in `handy/LICENSE-Handy`.
 
+`src/text.rs` is adapted from `src-tauri/src/audio_toolkit/text.rs` at the same commit. We keep the upstream dictionary, phonetic matching, 0.18 match threshold, language-specific filler lists, stutter filtering and tests. The punctuation helper uses UTF-8 byte offsets for multibyte quotation marks. `--dictate` reads a length-prefixed vocabulary packet on stdin before the audio. `--transcribe` preserves the raw model result.
+
 Regenerate the catalog from a checkout containing the pinned commit with `python3 lib/handy/sync-catalog.py /path/to/Handy`. Review changed URLs, checksums, inference arguments and file requirements together before updating the revision.
 
 `transcribe-rs` is vendored from the 0.3.8 crate. The local manifest and ONNX module list omit examples, test targets and unrelated ONNX engines. Its upstream README describes more options than this build enables. Only the Parakeet V2 and V3 ONNX path is used. The original MIT license is in `transcribe-rs/LICENSE`. Rust dependencies are locked in `handy/Cargo.lock`.

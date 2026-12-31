@@ -27,8 +27,9 @@ struct SwitcharooMain {
                 let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                 defer { try? FileManager.default.removeItem(at: folder) }
                 let archive = VoiceArchive(directory: folder)
+                let vocabulary = try VoiceVocabulary().packet()
                 let session = VoiceSession { audio in
-                    try JSONDecoder().decode(String.self, from: VoiceHelper.run(["--transcribe"], audio: audio))
+                    try JSONDecoder().decode(String.self, from: VoiceHelper.run(["--dictate"], audio: audio, vocabulary: vocabulary))
                 }
                 var remainder = Data()
                 while let chunk = try FileHandle.standardInput.read(upToCount: 32_000), !chunk.isEmpty {

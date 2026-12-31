@@ -105,6 +105,8 @@ enum LauncherDiagnostics {
             Dictation.shared.scan()
             model.openSection("Voice")
             await capture("voice-settings", model.settingsHeight)
+            model.openSection("Vocabulary")
+            await capture("vocabulary", model.settingsHeight)
             model.openSection("General")
             model.settingsFilter = "voice"
             await capture("filter", model.settingsHeight)

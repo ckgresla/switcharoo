@@ -7,6 +7,7 @@ private struct PreferenceRow: Identifiable {
     let symbol: String
     var value = ""
     var enabled: Bool? = nil
+    var choice = false
     var shortcut: AppShortcutID? = nil
     var menu: MenuCommand? = nil
     let action: () -> Void
@@ -91,7 +92,7 @@ struct SwitcharooSettingsView: View {
             }
         case "Voice":
             var items = [
-                PreferenceRow(title: "Automatic", symbol: "waveform", enabled: voice.choice == "auto") {
+                PreferenceRow(title: "Automatic", symbol: "waveform", enabled: voice.choice == "auto", choice: true) {
                     if voice.phase == .idle && voice.download == nil { voice.choice = "auto" }
                 }
             ]
@@ -100,7 +101,7 @@ struct SwitcharooSettingsView: View {
                     .init(
                         title: speech.name, symbol: "cpu",
                         value: speech.managed ? "In Switcharoo" : speech.installed ? "On this Mac" : "\(speech.size_mb) MB",
-                        enabled: voice.choice == speech.id
+                        enabled: voice.choice == speech.id, choice: true
                     ) {
                         if voice.phase == .idle && voice.download == nil { voice.choice = speech.id }
                     })
@@ -120,6 +121,7 @@ struct SwitcharooSettingsView: View {
                     title: "Voice Transcription", symbol: "mic",
                     value: WMRecorderButton.label(shortcuts.configuration[.dictation])
                 ) { model.navigate(.dictation) })
+            items.append(page("Vocabulary", "text.book.closed"))
             items.append(.init(title: "Save dictations on this Mac", symbol: "clock.arrow.circlepath",
                 enabled: config.saveDictations != false) {
                 workspace.edit { $0.saveDictations = $0.saveDictations == false }
@@ -136,6 +138,12 @@ struct SwitcharooSettingsView: View {
                     workspace.edit { $0.restoreVoiceClipboard = $0.restoreVoiceClipboard == false }
                 })
             }
+            items.append(.init(title: "Add a space after dictation", symbol: "space", enabled: config.voiceTrailingSpace == true) {
+                workspace.edit { $0.voiceTrailingSpace = $0.voiceTrailingSpace != true }
+            })
+            items.append(.init(title: "Play recording sounds", symbol: "speaker.wave.2", enabled: config.voiceFeedback == true) {
+                workspace.edit { $0.voiceFeedback = $0.voiceFeedback != true }
+            })
             return items
         case "Advanced":
             return [
@@ -349,7 +357,7 @@ struct SwitcharooSettingsView: View {
                 }
                 .menuStyle(.borderlessButton).fixedSize()
             } else if let on = row.enabled {
-                if section == "Voice" && row.title != "Save dictations on this Mac" {
+                if row.choice {
                     Image(systemName: on ? "checkmark.circle.fill" : "circle").onTapGesture(perform: row.action)
                 } else {
                     Toggle("", isOn: Binding(get: { on }, set: { _ in row.action() })).toggleStyle(PanelToggle())

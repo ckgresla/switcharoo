@@ -51,6 +51,10 @@ struct LauncherView: View {
                 case .settings:
                     if model.editingLayout {
                         LayoutEditor(model: model)
+                    } else if model.settingsSection == "Vocabulary" {
+                        VocabularyPage(value: preview ? .init(words: ["Parakeet", "Switcharoo"]) : .saved) {
+                            model.openSection("Voice")
+                        }
                     } else {
                         SwitcharooSettingsView(model: model)
                     }

@@ -3,6 +3,10 @@ import AppKit
 extension App {
     /// No hotkeys, clipboard writes, microphone access, or global preferences.
     func workspaceChecks() {
+        precondition(VoiceVocabulary.lines(" Acme \n ACME\n New York \n") == ["Acme", "New York"])
+        let packet = try! VoiceVocabulary(words: ["Switcharoo"], fillers: ["hmm"]).packet()
+        precondition(packet.count > 4 && packet.dropFirst(4).first == 123)
+        precondition((try? VoiceVocabulary(words: Array(repeating: "test", count: 501)).packet()) == nil)
         let board = NSPasteboard.withUniqueName()
         board.setString("Before", forType: .string)
         let saved = ClipboardSnapshot(board: board)!

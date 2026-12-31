@@ -57,7 +57,7 @@ was verified before vendoring. Its license is bundled in Resources/CULORI-LICENS
 
 ## Dictation
 
-The model catalog, model manager and Parakeet integration in lib/handy are
+The model catalog, model manager, dictionary, filler filtering and Parakeet integration in lib/handy are
 adapted from [Handy v0.9.3](https://github.com/cjpais/Handy/tree/v0.9.3).
 The app includes its MIT notice in LICENSE-Handy. The vendored
 [transcribe-rs 0.3.8](https://crates.io/crates/transcribe-rs/0.3.8)

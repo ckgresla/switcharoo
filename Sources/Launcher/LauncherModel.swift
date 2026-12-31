@@ -53,7 +53,8 @@ final class LauncherModel: ObservableObject {
     var settingsHeight: CGFloat {
         switch settingsSection {
         case "Layout": return LauncherPlacement.barSize.height
-        case "Voice": return 516
+        case "Voice": return 614
+        case "Vocabulary": return 492
         case "Shortcuts": return 330
         case "Advanced": return 366
         case "Search": return 506
@@ -383,6 +384,10 @@ final class LauncherModel: ObservableObject {
         }
         if route == .settings && !settingsFilter.isEmpty {
             settingsFilter = ""
+            return
+        }
+        if route == .settings && settingsSection == "Vocabulary" {
+            openSection("Voice")
             return
         }
         if route == .settings && settingsSection != "General" {

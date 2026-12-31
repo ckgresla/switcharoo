@@ -1,6 +1,41 @@
 // Parakeet load and inference adapted from Handy v0.9.3,
 // src-tauri/src/managers/transcription.rs. See LICENSE-Handy.
 mod model;
+mod text;
+
+#[derive(serde::Deserialize)]
+struct Vocabulary {
+    language: String,
+    words: Vec<String>,
+    fillers: Option<Vec<String>>,
+    clean: bool,
+}
+
+impl Vocabulary {
+    fn read() -> anyhow::Result<Self> {
+        let mut size = [0; 4];
+        std::io::stdin().read_exact(&mut size)?;
+        let size = u32::from_le_bytes(size) as usize;
+        anyhow::ensure!(size <= 256_000, "Vocabulary too large");
+        let mut bytes = vec![0; size];
+        std::io::stdin().read_exact(&mut bytes)?;
+        let options: Self = serde_json::from_slice(&bytes)?;
+        anyhow::ensure!(
+            options.words.len() <= 500 && options.fillers.as_ref().is_none_or(|v| v.len() <= 100),
+            "Too many vocabulary entries"
+        );
+        Ok(options)
+    }
+
+    fn apply(&self, raw: &str) -> String {
+        let corrected = text::apply_custom_words(raw, &self.words, 0.18);
+        if self.clean {
+            text::filter_transcription_output(&corrected, &self.language, &self.fillers)
+        } else {
+            corrected
+        }
+    }
+}
 use std::io::{self, Read};
 use transcribe_rs::onnx::{
     parakeet::{ParakeetModel, ParakeetParams, TimestampGranularity},
@@ -28,13 +63,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             manager.download_model(&id)?;
             return Ok(());
         }
-        "--transcribe" => {}
+        "--transcribe" | "--dictate" => {}
         _ => {
             return Err(
                 "Use --models, --keep, --fetch or --transcribe with an optional model ID".into(),
             )
         }
     }
+    let vocabulary = (command == "--dictate")
+        .then(Vocabulary::read)
+        .transpose()?;
     let path = manager.path(&id)?;
     let mut engine = ParakeetModel::load(std::path::Path::new(&path), &Quantization::Int8)?;
     let params = ParakeetParams {
@@ -57,7 +95,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map(|p| i16::from_le_bytes([p[0], p[1]]) as f32 / 32768.0)
             .collect();
         let text = engine.transcribe_with(&audio, &params)?.text;
-        println!("{}", serde_json::to_string(text.trim())?);
+        let result = match &vocabulary {
+            Some(options) => options.apply(&text),
+            None => text,
+        };
+        println!("{}", serde_json::to_string(result.trim())?);
     }
     Ok(())
 }

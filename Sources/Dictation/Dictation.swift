@@ -31,7 +31,7 @@ private final class ErrorSink: @unchecked Sendable {
 enum VoiceHelper {
     static func run(
         _ arguments: [String], audio: Data? = nil,
-        progress: @escaping (String) -> Void = { _ in }
+        vocabulary: Data? = nil, progress: @escaping (String) -> Void = { _ in }
     ) throws -> Data {
         let process = Process()
         let input = Pipe()
@@ -59,6 +59,7 @@ enum VoiceHelper {
             deadline.cancel()
             if process.isRunning { process.terminate() }
         }
+        if let vocabulary { try input.fileHandleForWriting.write(contentsOf: vocabulary) }
         if let audio {
             var count = UInt32(audio.count / 2).littleEndian
             try input.fileHandleForWriting.write(contentsOf: Data(bytes: &count, count: 4))
@@ -209,14 +210,16 @@ final class Dictation: ObservableObject {
                     return
                 }
                 do {
+                    let vocabulary = try VoiceVocabulary.saved.packet()
                     let session = VoiceSession { audio in
-                        try JSONDecoder().decode(String.self, from: VoiceHelper.run(["--transcribe", model.id], audio: audio))
+                        try JSONDecoder().decode(String.self, from: VoiceHelper.run(["--dictate", model.id], audio: audio, vocabulary: vocabulary))
                     }
                     let mic = Microphone(session: session)
                     try mic.start()
                     self.microphone = mic
                     self.phase = .recording
                     self.started = Date()
+                    if Workspace.shared.config.voiceFeedback == true { NSSound(named: "Tink")?.play() }
                 } catch {
                     self.phase = .idle
                     self.reveal()
@@ -230,6 +233,7 @@ final class Dictation: ObservableObject {
         mic.stop()
         microphone = nil
         phase = .decoding
+        if Workspace.shared.config.voiceFeedback == true { NSSound(named: "Pop")?.play() }
         let token = revision
         let archive = Workspace.shared.config.saveDictations == false ? nil : VoiceHistory.shared.archive
         // Finish persistence even if the panel closes while decoding. A closed
@@ -250,11 +254,12 @@ final class Dictation: ObservableObject {
                 else if output.text.isEmpty { self.issue = "No speech detected." }
                 else if insert, LauncherController.shared.isVisible, LauncherController.shared.model.route == .dictation {
                     let config = Workspace.shared.config
+                    let delivery = output.text + (config.voiceTrailingSpace == true ? " " : "")
                     if config.copyVoiceOnly == true {
-                        TextDelivery.copy(output.text)
+                        TextDelivery.copy(delivery)
                         LauncherController.shared.dismiss(restoreFocus: true)
                     } else {
-                        TextDelivery.insert(output.text, restore: config.restoreVoiceClipboard != false)
+                        TextDelivery.insert(delivery, restore: config.restoreVoiceClipboard != false)
                     }
                     return
                 }
