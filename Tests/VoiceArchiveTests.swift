@@ -31,6 +31,14 @@ import Foundation
         do { try store.record("  \n"); fatalError("Saved empty speech") } catch VoiceArchive.Failure.invalidText {}
         let remaining = try again.recent()
         precondition(remaining == [b])
+        let silent = VoiceSession { _ in "" }
+        var sample: Int16 = 0
+        silent.push(&sample, count: 0)
+        precondition(!silent.captureReady)
+        silent.push(&sample, count: 1)
+        precondition(silent.captureReady && silent.amplitude == 0)
+        silent.cancel()
+        precondition(!silent.captureReady)
         let speech = VoiceSession { audio in
             precondition(audio.count <= 50 * 32000)
             return String(audio.count / 32000)

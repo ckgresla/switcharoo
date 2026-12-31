@@ -23,9 +23,9 @@ struct CalculatorAnswerView: View {
                         Text(answer.value).font(.system(size: 29, weight: .medium)).monospacedDigit()
                             .lineLimit(2).minimumScaleFactor(0.65).textSelection(.enabled)
                         Text(subtitle(answer)).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
-                    }.opacity(model.canCopy ? 1 : 0.55)
+                    }
                     Spacer()
-                    if model.pending { ProgressView().controlSize(.small) }
+                    if model.pending && model.hasRates { ProgressView().controlSize(.small) }
                     if let swap = answer.swap, let replaceQuery {
                         Button {
                             replaceQuery(swap)
@@ -77,7 +77,7 @@ struct CalculatorAnswerView: View {
         }.frame(maxWidth: .infinity, minHeight: 146, alignment: .leading)
     }
     private func subtitle(_ answer: CalculatorAnswer) -> String {
-        if model.query.lowercased() == "now" {
+        if TemporalInput.isClock(model.evaluatedQuery) {
             let city =
                 TimeZone.current.identifier.components(separatedBy: "/").last?.replacingOccurrences(
                     of: "_", with: " ") ?? "Local time"
@@ -108,11 +108,10 @@ struct CalculatorWorkspaceView: View {
             Group {
                 if calculator.plotting {
                     PlotResult(model: calculator.graph, query: $query)
-                } else if calculator.hasContent && (calculator.evaluatedQuery == query || calculator.hasRates) {
+                } else if calculator.hasContent {
                     CalculatorAnswerView(model: calculator, replaceQuery: { query = $0 })
-                } else if calculator.pending {
-                    ProgressView().controlSize(.small).frame(maxHeight: .infinity)
-                } else if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                } else if query.trimmingCharacters(in: .whitespaces).isEmpty || calculator.isDraft
+                    || calculator.query != query {
                     HStack(spacing: 10) {
                         ForEach(["18% of 240", "8 km in mi", "today", "sin(x)"], id: \.self) { example in
                             Button { query = example; focused = true } label: {

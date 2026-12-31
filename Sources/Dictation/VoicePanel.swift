@@ -5,6 +5,8 @@ private struct InputLevel: View {
     @ObservedObject var voice: Dictation
     var preview = false
     var small = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var levels = Array(repeating: 0.0, count: 28)
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1.0 / 24)) { tick in
@@ -13,11 +15,27 @@ private struct InputLevel: View {
                     let level = preview ? abs(sin(Double(i) * 0.32) * cos(Double(i) * 1.73)) : levels[i]
                     Capsule().frame(width: small ? 2 : 2.7, height: 3 + (small ? 16 : 26) * sqrt(level))
                 }
-            }.frame(height: 34).onChange(of: tick.date) { _, _ in
+            }.frame(maxWidth: .infinity).frame(height: 34)
+            .overlay(alignment: .leading) {
+                let ready = preview || voice.captureReady
+                let rose = scheme == .dark
+                    ? Color(red: 242/255, green: 143/255, blue: 173/255)
+                    : Color(red: 200/255, green: 95/255, blue: 101/255)
+                let elapsed = preview ? 0.36 : max(0, tick.date.timeIntervalSince(voice.started))
+                let pulse = min(1, elapsed.truncatingRemainder(dividingBy: 1.9) / 1.33)
+                Circle().fill(ready ? rose : Color.secondary.opacity(0.32))
+                    .frame(width: 7, height: 7)
+                    .background {
+                        if ready && !reduced && PanelMotion.current != .instant {
+                            Circle().fill(rose.opacity(0.36 * (1 - pulse))).scaleEffect(1 + 2 * pulse)
+                        }
+                    }.padding(.leading, 15)
+            }
+            .onChange(of: tick.date) { _, _ in
                 levels.removeFirst()
                 levels.append(voice.level)
             }
-        }.accessibilityLabel("Microphone level")
+        }.accessibilityLabel(voice.captureReady || preview ? "Recording" : "Starting microphone")
     }
 }
 struct CompactVoice: View {
@@ -104,7 +122,7 @@ struct DictationPage: View {
             } else {
                 Spacer(minLength: 0)
                 if voice.phase == .recording {
-                    InputLevel(voice: voice)
+                    InputLevel(voice: voice).frame(width: 218)
                     Text(voice.started, style: .timer).monospacedDigit().font(.system(size: 24))
                 } else if voice.phase != .idle || voice.download != nil {
                     ProgressView().controlSize(.small)

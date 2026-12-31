@@ -56,7 +56,8 @@ struct SwitcharooSettingsView: View {
         case "Animations":
             return PanelMotion.allCases.map { option in
                 PreferenceRow(
-                    title: option.rawValue.capitalized, symbol: "play",
+                    title: option.rawValue.capitalized, symbol: "",
+                    value: "\(Int((option.duration * 1000).rounded())) ms",
                     enabled: option == (config.motion ?? .smooth), choice: true
                 ) {
                     workspace.edit { $0.motion = option }
@@ -283,6 +284,11 @@ struct SwitcharooSettingsView: View {
                 model: model, back: model.back,
                 move: { selected = SettingsNavigation.step(selected, by: $0, count: filtered.count) },
                 submit: submit, adjust: adjust)
+            if section == "Animations", items.indices.contains(selected),
+               let style = PanelMotion(rawValue: items[selected].title.lowercased()) {
+                MotionSample(style: style, radius: workspace.currentRadius)
+                    .padding(.horizontal, 14).padding(.bottom, 12)
+            }
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 1) {
@@ -319,8 +325,8 @@ struct SwitcharooSettingsView: View {
                 .padding(.horizontal, 30).frame(height: 42)
         }.font(.system(size: 15))
             .onChange(of: model.settingsFilter) { _, _ in selected = 0 }
-            .onChange(of: section) { _, _ in
-                selected = 0
+            .onChange(of: section, initial: true) { _, current in
+                selected = current == "Animations" ? (filtered.firstIndex { $0.enabled == true } ?? 0) : 0
                 recording = nil
             }
             .animation(motion.animation, value: section)
@@ -333,9 +339,7 @@ struct SwitcharooSettingsView: View {
                 row.action()
             } label: {
                 HStack(spacing: 13) {
-                    if section == "Animations", let style = PanelMotion(rawValue: row.title.lowercased()) {
-                        MotionSample(style: style, active: index == selected)
-                    } else {
+                    if !row.symbol.isEmpty {
                         Image(systemName: row.symbol).font(.system(size: 16)).frame(width: 22).foregroundStyle(
                             .secondary)
                     }
@@ -517,26 +521,81 @@ private struct OptionPill: ViewModifier {
     }
 }
 
+/// Preview progress is sampled directly so even a saved Instant preference
+/// can preview other styles. Stop drawing frames when the example settles.
+extension PanelMotion {
+    var previewDuration: Double { 0.70 + duration * 2 + exitDuration }
+    func previewAmount(at time: Double) -> Double {
+        if time < 0 { return 1 }
+        if time < duration { return progress(time / duration) }
+        let closing = time - duration - 0.46
+        if closing < 0 { return 1 }
+        if closing < exitDuration { return 1 - progress(closing / exitDuration) }
+        let opening = closing - exitDuration - 0.24
+        if opening < 0 { return 0 }
+        return opening < duration ? progress(opening / duration) : 1
+    }
+}
+
 private struct MotionSample: View {
     let style: PanelMotion
-    let active: Bool
+    let radius: CGFloat
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var visible = true
+    @State private var slow = false
+    @State private var replay = 0
+    @State private var amount = 1.0
+    private struct Playback: Equatable {
+        let style: PanelMotion
+        let slow: Bool
+        let replay: Int
+        let reduced: Bool
+    }
     var body: some View {
-        ZStack {
-            if visible {
-                Capsule().fill(.primary.opacity(active ? 0.85 : 0.38))
-                    .frame(width: active ? 66 : 34, height: 16)
-                    .transition(style.transition)
-            }
-        }.frame(width: 78, height: 36)
-            .task(id: active) {
-                visible = true
-                guard active, !reduced else { return }
-                visible = false
-                try? await Task.sleep(for: .milliseconds(90))
-                guard !Task.isCancelled else { return }
-                withAnimation(style.animation) { visible = true }
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text(style.rawValue.capitalized).fontWeight(.medium)
+                Spacer()
+                Button(slow ? "0.5×" : "1×") { slow.toggle() }
+                    .frame(width: 38).help("Toggle half speed")
+                    .accessibilityLabel(slow ? "Play at normal speed" : "Play at half speed")
+                Button { replay += 1 } label: {
+                    Label("Replay", systemImage: "arrow.counterclockwise")
+                }
+            }.font(.system(size: 13)).foregroundStyle(.secondary)
+                .buttonStyle(LauncherHoverStyle(horizontal: 5, vertical: 4))
+                .disabled(reduced).padding(.horizontal, 16).frame(height: 42)
+            Group {
+                HStack(spacing: 12) {
+                    Image(systemName: "plus.forwardslash.minus").foregroundStyle(.secondary)
+                    Text("18 × 24")
+                    Spacer()
+                    Text("432").fontWeight(.medium)
+                }.font(.system(size: 16))
+                    .padding(.horizontal, 18).frame(width: 314, height: 54)
+                    .background(ToolStyle.background(scheme), in: RoundedRectangle(cornerRadius: radius * 0.75))
+                    .shadow(color: .black.opacity(0.11), radius: 9, y: 3)
+                    .blur(radius: style.blurRadius * (1 - amount))
+                    .scaleEffect(style.initialScale + (1 - style.initialScale) * amount)
+                    .offset(y: style.travel * (1 - amount)).opacity(amount)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.bottom, 15)
+                .accessibilityHidden(true)
+        }.frame(height: 146)
+            .background(.primary.opacity(0.046), in: RoundedRectangle(cornerRadius: 16))
+            .task(id: Playback(style: style, slow: slow, replay: replay, reduced: reduced)) {
+                amount = 1
+                guard !reduced else { return }
+                do {
+                    try await Task.sleep(for: .milliseconds(85))
+                    let start = CACurrentMediaTime()
+                    while !Task.isCancelled {
+                        let time = (CACurrentMediaTime() - start) / (slow ? 2 : 1)
+                        let next = style.previewAmount(at: time)
+                        if next != amount { amount = next }
+                        if time >= style.previewDuration { break }
+                        try await Task.sleep(for: .milliseconds(16))
+                    }
+                } catch { return }
             }
     }
 }

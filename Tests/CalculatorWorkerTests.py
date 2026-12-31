@@ -105,7 +105,8 @@ try:
         answer = request(query=query)
         assert answer.get('error') or not answer.get('result'), (query, answer)
         checks += 1
-    for query in ['2+', '(2+2', '1 GB in']:
+    for query in ['2+', '(2+2', '1 GB in', 'now minu', 'NOW MINUS', 'time + tomor',
+                  'today plu', 'now minus tomorrow i', 'now minus tomorrow in minu']:
         assert request(query=query).get('incomplete'), query; checks += 1
     for query in ['red', 'Dia', 'My Schedule', 'Timers', 'Figma 2']:
         assert not request(query=query).get('result'), query; checks += 1

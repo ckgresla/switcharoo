@@ -27,6 +27,12 @@ final class VoiceSession {
     private var stopped = false
     private var cancelled = false
     private var level = 0.0
+    private var receivedSamples = false
+    var captureReady: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return receivedSamples && !stopped
+    }
     private let queue = DispatchQueue(label: "switcharoo.speech.chunks", qos: .userInitiated)
     private let decode: (Data) throws -> String
     private var words = [String]()
@@ -62,6 +68,7 @@ final class VoiceSession {
         lock.lock()
         defer { lock.unlock() }
         guard !stopped else { return }
+        receivedSamples = true
         level = min(1, Double(peak) / 8500)
         quietSamples = peak < 550 ? quietSamples + count : 0
         pending.append(UnsafeRawPointer(bytes).assumingMemoryBound(to: UInt8.self), count: count * 2)

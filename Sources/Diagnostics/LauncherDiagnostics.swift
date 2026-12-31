@@ -79,6 +79,13 @@ enum LauncherDiagnostics {
                 model.navigate(.search)
                 model.query = "sin(x)"
                 await capture("inline-graph", 416)
+                model.query = ""
+                Workspace.shared.edit { $0.motion = .smooth }
+                model.navigate(.settings)
+                model.openSection("Animations")
+                try? await Task.sleep(for: .seconds(1.7))
+                await capture("animation-stage", model.settingsHeight)
+                await capture("animation-stage-dark", model.settingsHeight, dark: true)
                 await component("overlay", CompactVoice(voice: .shared, preview: true)
                     .background(.white, in: Capsule()), width: 172, height: 40)
                 await component("listening", CompactVoice(voice: .shared, preview: true,
@@ -332,6 +339,8 @@ enum LauncherDiagnostics {
         }
         view.quickMode = true
         capture("command-tab")
+        capture("quick", appearance: .aqua)
+        capture("quick-dark", appearance: .darkAqua)
         view.quickMode = false
         capture("option-tab")
         capture("window-search", appearance: .aqua)

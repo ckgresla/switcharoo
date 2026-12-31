@@ -113,8 +113,11 @@ struct LauncherView: View {
         }
     }
     private func updateSearch() {
-        model.selectedID = results.first?.id ?? ""
         calculator.update(model.calculatorQuery)
+        if !calculator.hasContent {
+            let id = results.first?.id ?? ""
+            if model.selectedID != id { model.selectedID = id }
+        }
         if !preview || LauncherController.shared.model === model { LauncherController.shared.resize() }
     }
     private var hasSearchContent: Bool {
@@ -365,6 +368,7 @@ struct LauncherView: View {
             copyCalculationAndDismiss()
             return
         }
+        if calculator.isDraft && !hasSearchContent { return }
         if !model.showingCommands && model.query.isEmpty {
             model.showingCommands = true
             model.selectedID = results.first?.id ?? ""
@@ -381,6 +385,7 @@ struct LauncherView: View {
     private func move(_ physicalOffset: Int) {
         let offset = model.expandsUpward ? -physicalOffset : physicalOffset
         guard !results.isEmpty else { return }
+        if calculator.isDraft && !hasSearchContent { return }
         if !model.showingCommands && model.query.isEmpty {
             model.showingCommands = true
             model.selectedID = (offset > 0 ? results.first : results.last)?.id ?? ""

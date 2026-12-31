@@ -67,6 +67,10 @@ enum PanelMotion: String, Codable, CaseIterable {
         case .haze: return 0.18
         }
     }
+    var exitDuration: Double { duration * 0.58 }
+    var initialScale: CGFloat { self == .smooth ? 0.982 : 1 }
+    var travel: CGFloat { self == .glide ? 9 : 0 }
+    var blurRadius: CGFloat { self == .haze ? 4 : 0 }
     var next: Self {
         let modes = Self.allCases
         return modes[((modes.firstIndex(of: self) ?? 0) + 1) % modes.count]

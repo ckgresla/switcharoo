@@ -2,6 +2,36 @@ import AppKit
 import SwiftUI
 
 extension App {
+    @MainActor private func checkTemporalTyping() async {
+        let phrase = "now minus tomorrow in minutes"
+        for pace in [24, 135] {
+            let search = LauncherModel()
+            let calculator = CalculatorModel()
+            var heights: [CGFloat] = []
+            func sample() {
+                let height = search.searchHeight(calculator, count: 0)
+                if height != heights.last { heights.append(height) }
+            }
+            calculator.didChange = { sample() }
+            for character in phrase {
+                search.query.append(character)
+                sample()  // SwiftUI can render before onChange.
+                calculator.update(search.calculatorQuery)
+                sample()
+                try? await Task.sleep(for: .milliseconds(pace))
+                sample()
+                if TemporalInput.unfinished(search.query) { precondition(!calculator.canCopy) }
+                if search.query.count < "now minus tomorrow".count { precondition(heights == [0], search.query) }
+            }
+            for _ in 0..<120 where calculator.pending { try? await Task.sleep(for: .milliseconds(20)) }
+            sample()
+            precondition(heights == [0, 148] && calculator.canCopy, "Unexpected result heights \(heights)")
+            precondition(calculator.answer?.kind == "Unit conversion")
+            calculator.didChange = nil
+            print("Temporal typing at \(pace) ms per key, result heights \(heights), minutes ready")
+        }
+    }
+
     /// No hotkeys, clipboard writes, microphone access, or global preferences.
     func workspaceChecks() {
         precondition(VoiceVocabulary.lines(" Acme \n ACME\n New York \n") == ["Acme", "New York"])
@@ -169,8 +199,15 @@ extension App {
             precondition(view.rowIndex(at: CGPoint(x: 1, y: frame.midY)) == nil)
         }
         precondition(view.rowIndex(at: CGPoint(x: 40, y: view.panelSize.height - 1)) == nil)
+        let frames = rows.indices.map(view.rowFrame)
         view.quickMode = true
-        precondition(view.panelSize == CGSize(width: 700, height: CGFloat(28 + rows.count * 36)))
+        view.setFrameSize(view.panelSize)
+        precondition(view.panelSize == CGSize(width: 600, height: CGFloat(28 + rows.count * 42)))
+        for i in rows.indices {
+            let frame = view.rowFrame(i)
+            precondition(frame == frames[i].offsetBy(dx: 0, dy: 14 - SwitcharooSearchMetrics.rowHeight))
+            precondition(view.rowIndex(at: CGPoint(x: frame.midX, y: frame.midY)) == i)
+        }
         precondition(view.searchField.isHidden && view.rowFrame(0).minY == 14)
         view.quickMode = false
         view.rows = []
@@ -196,6 +233,7 @@ extension App {
         }
         print("Workspace routes and switcher paging passed. 1,000-item search median \(elapsed.sorted()[15]) ms")
         Task { @MainActor in
+            await self.checkTemporalTyping()
             await self.checkWindowMotion()
             await self.offscreenSettingsChecks()
             NSApp.terminate(nil)

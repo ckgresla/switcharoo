@@ -16,7 +16,7 @@ final class CalculatorModel: ObservableObject {
     @Published private(set) var plotting = false
     var workspaceHeight: CGFloat {
         if plotting { return 104 + graphHeight }
-        return hasContent || pending ? 260 : 176
+        return hasContent ? 260 : 176
     }
     var graphHeight: CGFloat { 344 + 34 * CGFloat(min(3, graph.variables.count)) }
     private let evaluate: Evaluator
@@ -55,6 +55,7 @@ final class CalculatorModel: ObservableObject {
     private var network: Task<Void, Never>?
     private(set) var query = ""
     private(set) var evaluatedQuery = ""
+    var isDraft: Bool { !plotting && !query.isEmpty && query != evaluatedQuery }
     var canCopy: Bool { !pending && query == evaluatedQuery && answer?.canCopy == true }
     var hasContent: Bool { plotting || answer != nil || error != nil || hasRates }
     init(
@@ -85,6 +86,8 @@ final class CalculatorModel: ObservableObject {
     static func inputDelay(for text: String) -> TimeInterval {
         // Complete clock/date keywords are unambiguous; partial expressions still settle.
         let keyword = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Allow a short pause before switching to app results for "n", "no", etc.
+        if TemporalInput.clockPrefix(keyword) { return 0.24 }
         return ["now", "today", "tomorrow", "yesterday"].contains(keyword) ? 0.02 : 0.1
     }
     func update(_ text: String, force: Bool = false) {
@@ -99,7 +102,7 @@ final class CalculatorModel: ObservableObject {
         network?.cancel()
         let plot = PlotInput(text)
         graph.replace(plot)
-        plotting = plot != nil
+        if plotting != (plot != nil) { plotting = plot != nil }
         guard !plotting, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             answer = nil
             error = nil
@@ -110,11 +113,18 @@ final class CalculatorModel: ObservableObject {
             didChange?()
             return
         }
-        if liveClock && ["now", "time"].contains(text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) {
+        if liveClock && TemporalInput.isClock(text) {
             updateTime()
             return
         }
-        pending = true
+        // Cancel earlier work but never let the worker reinterpret a fragment
+        // as a new clock, app search or conversion.
+        if TemporalInput.unfinished(text) {
+            if pending { pending = false }
+            else { objectWillChange.send() }
+            return
+        }
+        if !pending { pending = true }
         let work = DispatchWorkItem { [weak self] in self?.calculate(text, current: current, force: force) }
         debounce = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.inputDelay(for: text), execute: work)

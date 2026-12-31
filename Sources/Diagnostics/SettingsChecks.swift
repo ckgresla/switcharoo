@@ -10,6 +10,12 @@ extension App {
         window.contentView = content
         let frame = window.frame
         for style in PanelMotion.allCases {
+            precondition(style.previewAmount(at: style.duration + 0.1) == 1)
+            precondition(style.previewAmount(at: style.duration + style.exitDuration + 0.52) == 0)
+            precondition(style.previewAmount(at: style.previewDuration + 0.02) == 1)
+            if style != .instant {
+                precondition(style.previewAmount(at: style.duration / 2) == style.progress(0.5))
+            }
             var completions = 0
             window.presentation.run(window, entering: true, style: style) { completions += 1 }
             if style == .instant { precondition(completions == 1) }

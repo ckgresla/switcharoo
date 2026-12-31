@@ -55,12 +55,12 @@ final class WindowMotion {
             CATransaction.commit()
             blurring = true
             anim = CABasicAnimation(keyPath: "filters.switcharooHaze.inputRadius")
-            anim.fromValue = entering ? 4 : 0
-            anim.toValue = entering ? 0 : 4
+            anim.fromValue = entering ? style.blurRadius : 0
+            anim.toValue = entering ? 0 : style.blurRadius
         } else {
-            let scale: CGFloat = style == .smooth ? 0.982 : 1
+            let scale = style.initialScale
             let x = layer.bounds.width * (0.5 - layer.anchorPoint.x) * (1 - scale)
-            let y = style == .glide ? (view.isFlipped ? 9 : -9)
+            let y = style == .glide ? (view.isFlipped ? style.travel : -style.travel)
                 : layer.bounds.height * (0.5 - layer.anchorPoint.y) * (1 - scale)
             let offset = CATransform3DScale(CATransform3DMakeTranslation(x, y, 0), scale, scale, 1)
             anim = CABasicAnimation(keyPath: "transform")
@@ -86,7 +86,7 @@ final class WindowMotion {
             previousMouseSetting = window.ignoresMouseEvents
             window.ignoresMouseEvents = true
         }
-        let seconds = style.duration * (entering ? 1 : 0.58)
+        let seconds = entering ? style.duration : style.exitDuration
         window.alphaValue = startAlpha
         if let content = window.contentView { effect(content, style: style, entering: entering, duration: seconds) }
         let start = CACurrentMediaTime()

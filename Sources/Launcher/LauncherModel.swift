@@ -55,7 +55,7 @@ final class LauncherModel: ObservableObject {
         case "Shortcuts": return 330
         case "Advanced": return 408
         case "Search": return 370
-        case "Animations": return 330
+        case "Animations": return 486
         case "Window Management": return 604
         default: return 628
         }
@@ -125,20 +125,28 @@ final class LauncherModel: ObservableObject {
     }
     var isNow: Bool {
         !staged && Workspace.shared.config.sources.contains(.calculator)
-            && ["now", "time"].contains(query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+            && TemporalInput.isClock(query)
     }
     func hasInlineResult(_ calculator: CalculatorModel) -> Bool {
         switch intent(answer: calculator.hasContent) {
         case .document, .web, .google: return true
-        case .calculator: return isNow
+        case .calculator: return isNow || TemporalInput.isClock(calculator.evaluatedQuery)
         case .search: return false
         }
     }
     func searchHeight(_ calculator: CalculatorModel, count: Int) -> CGFloat {
+        if !showingCommands && query.isEmpty { return 0 }
         if hasInlineResult(calculator) { return 0 }
         if calculator.plotting { return calculator.graphHeight }
         if calculator.hasContent { return 148 }
-        if !showingCommands && query.isEmpty || count == 0 && calculator.pending { return 0 }
+        // Hide the fallback rows while an expression is still taking shape.
+        // Ambiguous app prefixes become searchable as soon as they settle.
+        if !query.isEmpty, calculator.evaluatedQuery != query, Workspace.shared.config.sources.contains(.calculator) {
+            if TemporalInput.clockPrefix(query) || TemporalInput.unfinished(query) {
+                return 0
+            }
+            if count == 0 && (calculator.isDraft || calculator.query != query) && !calculatorQuery.isEmpty { return 0 }
+        }
         return CGFloat(min(8, max(1, count)) * 40 + 72)
     }
     var calculatorQuery: String {

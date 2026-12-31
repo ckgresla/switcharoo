@@ -25,6 +25,15 @@ import Foundation
         let clock = CalculatorModel(evaluate:{ _,_ in fatalError("now must not wait for IPC") })
         clock.update("NOW")
         precondition(clock.canCopy && clock.answer?.kind == "Date & time")
+        for fragment in ["now mi", "now minus", "now minus tom", "now minus tomorrow in mi"] {
+            clock.update(fragment)
+            try await Task.sleep(for: .milliseconds(130))
+            precondition(!clock.pending && !clock.canCopy && clock.answer?.kind == "Date & time")
+        }
+        for complete in ["now in Tokyo", "now minus tomorrow", "now + 2h", "today plus 2 days",
+                         "now minus tomorrow in min", "now minus tomorrow in minutes", "8 km in mi"] {
+            precondition(!TemporalInput.unfinished(complete), complete)
+        }
         clock.update("")
         precondition(!clock.canCopy && clock.answer == nil)
         let model = CalculatorModel(liveClock:false,evaluate:{ request,completion in

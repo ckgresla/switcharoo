@@ -9,14 +9,6 @@ enum Theme {
     static var isDark: Bool {
         NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     }
-    private static func gray(_ light: CGFloat, _ dark: CGFloat) -> NSColor {
-        NSColor(white: (isDark ? dark : light) / 255, alpha: 1)
-    }
-    static var bg: NSColor { gray(255, 35) }
-    static var fg: NSColor { gray(35, 237) }
-    static var dim: NSColor { gray(104, 171) }
-    static var line: NSColor { gray(228, 60) }
-    static var sel: NSColor { gray(237, 56) }
 }
 
 // MARK: - Search field ---------------------------------------------------------
@@ -107,16 +99,12 @@ final class SearchField: NSTextField {
 
 // MARK: - Switcher UI ----------------------------------------------------------
 final class SwitcherView: NSView {
-    // Keep Quick Switcher's dense release-to-commit geometry independent of search.
-    var panelWidth: CGFloat { quickMode ? 700 : SwitcharooSearchMetrics.panelWidth }
-    var rowHeight: CGFloat { quickMode ? 36 : 42 }
+    let panelWidth = SwitcharooSearchMetrics.panelWidth
+    let rowHeight: CGFloat = 42
     var searchHeight: CGFloat { quickMode ? 0 : SwitcharooSearchMetrics.rowHeight }
     private var topInset: CGFloat { quickMode ? 14 : 0 }
     private let bottomInset: CGFloat = 14
-    private let appColumnWidth: CGFloat = 138
     private let horizontalPad: CGFloat = 10
-    private let iconSize: CGFloat = 20
-    private let textFontSize: CGFloat = 14
 
     var panelSize: CGSize {
         let count = rows.isEmpty && emptyMessage != nil ? 1 : rows.count
@@ -264,119 +252,10 @@ final class SwitcherView: NSView {
         return attr
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        if !quickMode {
-            drawWindowSearch()
-            return
-        }
-        Theme.bg.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 21, yRadius: 21).fill()
-        Theme.line.setStroke()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 20.5, yRadius: 20.5).stroke()
-        if let msg = emptyMessage {
-            (msg as NSString).draw(at: NSPoint(x: 18, y: 14), withAttributes: [
-                .font: SwitcharooTypography.font(size: textFontSize), .foregroundColor: Theme.dim])
-            return
-        }
-
-        // Layout: [right-aligned app name | icon | left-aligned title]
-        let appColRight = horizontalPad + 16 + appColumnWidth
-        let iconX = appColRight + 14
-        let titleX = iconX + iconSize + 14
-        let lineHeight = NSAttributedString(
-            string: "Ag", attributes: [.font: SwitcharooTypography.font(size: textFontSize)]
-        ).size().height
-        let textY = (rowHeight - lineHeight) / 2
-
-        // Regular Inter; app names are secondary unless selected. Matches underline.
-        let nameParaStyle = NSMutableParagraphStyle()
-        nameParaStyle.alignment = .right
-        nameParaStyle.lineBreakMode = .byTruncatingTail
-
-        let titleParaStyle = NSMutableParagraphStyle()
-        titleParaStyle.alignment = .left
-        titleParaStyle.lineBreakMode = .byTruncatingTail
-
-        let nameBase: [NSAttributedString.Key: Any] = [
-            .font: SwitcharooTypography.font(size: textFontSize),
-            .foregroundColor: Theme.fg,
-            .paragraphStyle: nameParaStyle,
-        ]
-        let nameMatch: [NSAttributedString.Key: Any] = [
-            .underlineStyle: NSUnderlineStyle.single.rawValue,
-            .underlineColor: Theme.fg.withAlphaComponent(0.5),
-        ]
-        let titleBase: [NSAttributedString.Key: Any] = [
-            .font: SwitcharooTypography.font(size: textFontSize),
-            .foregroundColor: Theme.fg,
-            .paragraphStyle: titleParaStyle,
-        ]
-        let titleMatch: [NSAttributedString.Key: Any] = [
-            .underlineStyle: NSUnderlineStyle.single.rawValue,
-            .underlineColor: Theme.fg.withAlphaComponent(0.5),
-        ]
-
-        // Right padding inside each row (mirrors the pad + 12 on the left of
-        // the app column, so left/right gutters look equal).
-        let rightInset: CGFloat = 16
-
-        let now = CACurrentMediaTime()
-        for (i, r) in rows.enumerated() {
-            let row = rowFrame(i)
-            let y = row.minY
-            if i == selected {
-                Theme.sel.setFill()
-                NSBezierPath(
-                    roundedRect: row,
-                    xRadius: 10, yRadius: 10
-                ).fill()
-            }
-            // Zlip flash on live title change. Alpha eases from ~0.18 → 0.
-            if let until = rowFlashUntil[r.windowID], until > now {
-                let remaining = until - now
-                let alpha = 0.18 * (remaining / flashDuration)
-                Theme.fg.withAlphaComponent(alpha).setFill()
-                NSBezierPath(
-                    roundedRect: row,
-                    xRadius: 10, yRadius: 10
-                ).fill()
-            }
-            // App name — right-aligned in its column, ellipsis-truncated if
-            // longer than the column.
-            var rowNameBase = nameBase
-            rowNameBase[.foregroundColor] = i == selected ? Theme.fg : Theme.dim
-            let nameAttr = highlighted(r.appName, base: rowNameBase, match: nameMatch)
-            let nameRect = NSRect(
-                x: horizontalPad + 16, y: y + textY,
-                width: appColumnWidth, height: lineHeight)
-            nameAttr.draw(in: nameRect)
-
-            // Icon
-            if let icon = r.icon {
-                let iconRect = NSRect(
-                    x: iconX,
-                    y: y + (rowHeight - iconSize) / 2,
-                    width: iconSize, height: iconSize)
-                icon.draw(
-                    in: iconRect, from: .zero, operation: .sourceOver,
-                    fraction: 1.0, respectFlipped: true, hints: nil)
-            }
-
-            // Title — ellipsis-truncated to stay inside the right gutter.
-            let titleAttr = highlighted(r.title, base: titleBase, match: titleMatch)
-            let titleRect = NSRect(
-                x: titleX, y: y + textY,
-                width: row.maxX - rightInset - titleX, height: lineHeight)
-            titleAttr.draw(in: titleRect)
-        }
-    }
-}
-
-extension SwitcherView {
     private static let windowSymbol = NSImage(systemSymbolName: "macwindow", accessibilityDescription: nil)
     private static let headerSymbolSize = NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)
 
-    private func drawWindowSearch() {
+    override func draw(_ dirtyRect: NSRect) {
         let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let ink = NSColor(white: dark ? 0.94 : 0.10, alpha: 1)
         let muted = NSColor(white: dark ? 0.68 : 0.42, alpha: 1)
@@ -387,13 +266,13 @@ extension SwitcherView {
         let inset = max(0, radius - 0.5)
         NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: inset, yRadius: inset).stroke()
         let tint = NSImage.SymbolConfiguration(paletteColors: [ink])
-        if let glyph = Self.windowSymbol?.withSymbolConfiguration(Self.headerSymbolSize.applying(tint)) {
+        if !quickMode, let glyph = Self.windowSymbol?.withSymbolConfiguration(Self.headerSymbolSize.applying(tint)) {
             let rect = CGRect(x: 34 - glyph.size.width / 2, y: searchHeight / 2 - glyph.size.height / 2,
                               width: glyph.size.width, height: glyph.size.height)
             glyph.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.72, respectFlipped: true, hints: nil)
         }
         if let message = emptyMessage {
-            (message as NSString).draw(at: NSPoint(x: 24, y: searchHeight + 12),
+            (message as NSString).draw(at: NSPoint(x: 24, y: searchHeight + topInset + 12),
                                        withAttributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: muted])
             return
         }

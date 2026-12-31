@@ -134,6 +134,7 @@ final class Dictation: ObservableObject {
     }
     private var microphone: Microphone?
     private var revision = 0
+    var captureReady: Bool { phase == .recording && microphone?.session.captureReady == true }
     var level: Double { microphone?.session.amplitude ?? 0 }
     @Published private(set) var liveText = ""
     @Published private(set) var showsLiveText = false
