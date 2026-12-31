@@ -35,14 +35,12 @@ enum SwitcharooTypography {
     }
 }
 
-/// Shared native search geometry for the launcher and Option-Tab.
+/// Window Search uses the same field and icon insets as the launcher.
 enum SwitcharooSearchMetrics {
-    static let panelWidth: CGFloat = 700
-    static let rowHeight: CGFloat = 50
+    static let panelWidth = LauncherPlacement.barSize.width
+    static let rowHeight = LauncherPlacement.barSize.height
     static let fieldHeight: CGFloat = 30
-    // NSTextField adds a 2-point glyph inset; visible text begins at x=25.
-    static let leading: CGFloat = 23
-    static let trailing: CGFloat = 18
-    static let fontSize: CGFloat = 17
-    static var font: NSFont { SwitcharooTypography.font(size: fontSize) }
+    static let leading: CGFloat = 61
+    static let trailing: CGFloat = 24
+    static let font = NSFont.systemFont(ofSize: 20)
 }

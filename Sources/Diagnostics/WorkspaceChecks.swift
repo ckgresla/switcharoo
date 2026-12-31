@@ -145,6 +145,27 @@ extension App {
             WindowRecord(windowID: UInt32($0), pid: 10, appName: "Example", title: "Row \($0)", icon: nil)
         }
         page(fixture, at: 0)
+        view.quickMode = false
+        view.setFrameSize(view.panelSize)
+        precondition(view.panelSize.width == LauncherPlacement.barSize.width)
+        precondition(view.rowIndex(at: CGPoint(x: 40, y: 71)) == nil)
+        for i in rows.indices {
+            let frame = view.rowFrame(i)
+            precondition(view.bounds.contains(frame))
+            precondition(view.rowIndex(at: CGPoint(x: frame.midX, y: frame.midY)) == i)
+            precondition(view.rowIndex(at: CGPoint(x: 1, y: frame.midY)) == nil)
+        }
+        precondition(view.rowIndex(at: CGPoint(x: 40, y: view.panelSize.height - 1)) == nil)
+        view.quickMode = true
+        precondition(view.panelSize == CGSize(width: 700, height: CGFloat(28 + rows.count * 36)))
+        precondition(view.searchField.isHidden && view.rowFrame(0).minY == 14)
+        view.quickMode = false
+        view.rows = []
+        view.query = "no match"
+        precondition(view.panelSize == LauncherPlacement.barSize)
+        view.query = ""
+        page(fixture, at: 0)
+        print("Window Search field, 12 hit targets, compact no-match and Quick Switcher geometry passed")
         for i in 0..<31 {
             precondition(rows[selected].windowID == UInt32(i + 1))
             cycle(reverse: false)

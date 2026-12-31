@@ -21,6 +21,11 @@ extension App {
             WindowDiagnostics.shared.checkFullscreen(pid)
             return true
         }
+        if CommandLine.arguments.contains("--window-search-preview") {
+            LauncherDiagnostics.renderSwitcherModes()
+            NSApp.terminate(nil)
+            return true
+        }
         if CommandLine.arguments.contains("--readme-preview") {
             LauncherDiagnostics.renderReadme()
             return true
