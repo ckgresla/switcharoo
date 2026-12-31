@@ -29,7 +29,7 @@ try:
         ('100 Mbps to MB/s', '12.5 MB/s'), ('1 GiB in MiB', '1,024 MiB'),
         ('2 + 3 * 4', '14'), ('(2 + 3) * 4', '20'),
         ('square root of 625', '25'), ('cube root of 27', '3'), ('2 power 10', '1,024'),
-        ('52% of 900', '468'), ('20% off 80', '64'), ('15% tip on 42', '6.3'),
+        ('52% of 900', '468'), ('20% off 80', '64'), ('15% tip on 42', '48.3'),
         ('ratio of 3 to 5', '0.6'), ('3% of $123', '$3.69'),
         ('20 celsius in fahrenheit', '68 °F'), ('10ft in m', '3.048 m'),
         ('1 kg + 250 g', '1.25 kg'), ('2 inches in px at 72 ppi', '144px'),
@@ -43,6 +43,51 @@ try:
         ('lab(54.29% 80.82 69.88) in hex', '#ff0000'),
         ('lch(54.29% 106.84 40.85) in rgb', 'rgb(255, 0, 0)'),
         ('rgba(255, 0, 0, 0.5)', '#ff000080')]
+    mathematical += [
+        ('invert #12F999','#ed0666'),
+        ('tomato at 50%', '#ff634780'), ('contrast #fff on #12F999','1.4:1 Fail'),
+        ('mix 30% red and blue','#4d00b3'), ('lighten (complementary #12F999) by 10%', '#fa4490'),
+        ('#000 as cmyk', 'cmyk(0%, 0%, 0%, 100%)'), ('red of #ff0000','255')]
+    mathematical += [
+        ("2 GBP in pence", "200 pence"), ("2 EUR in euro cents", "200 euro cents"),
+        ("£12.25 in pence", "1,225 pence"), ("75 pence to pounds", "£0.75"),
+        ("6ft2in in cm", "187.96 cm"), ("10 factorial", "3,628,800"),
+        ("sqrt(16) + 3!", "10"), ("10% more than 200", "220"),
+    ]
+    # Independently evaluated examples covering the public language grammar.
+    mathematical += [
+        ("15% tip on $80", "$92.00"), ("20% vat in 120", "20"),
+        ("25% off $60 split 3", "$15.00"), ("15% decrease from 813", "691.05"),
+        ("10% increase from 200", "220"), ("125 increased by 20%", "150"),
+        ("1/8 is what %", "12.5%"), ("750 m as % of 3 km", "25%"),
+        ("round(123.456, -1)", "120"), ("gcd(48, 18)", "6"), ("lcm(12, 15)", "60"),
+        ("sum(1, 2, 3)", "6"), ("min(3, 5)", "3"), ("median(1, 2, 9)", "2"),
+        ("max(2 hours 30 min, 200 min)", "3 hours 20 min"), ("3.14159 to nearest hundredth", "3.14"),
+        ("255 to base 7", "513"), ("255 to base 16", "FF"),
+        ("1 chain in yards", "22 yd"), ("491.67 rankine in celsius", "0 °C"), ("30 dBm in watts", "1 W"),
+        ("1 L/s in gpm", "15.8503231415 gpm"), ("1 US legal cup in milliliters", "240 mL"),
+        ("1 nibble in bits", "4 bit"), ("6′2″ to m", "1.8796 m"),
+        ("13:24 min/mile in mph", "4.4776119403 mph"), ("c4 to hz", "261.6255653006 Hz"),
+        ("3 kg * 2 m", "6 kg·m"), ("5 N in kg*m/s^2", "5 (kg·m) / s^2"),
+        ("1 astronomical unit / speed of light in minutes", "8.3167463973 min"),
+        ("transfer 1 TB at 100 Mbps", "22 hours 13 min 20 s"),
+        ("1 fortnight in days", "14 days"), ("100 months in years and months", "8 years 4 months"),
+        ("1.75 as improper", "7/4"), ("7/4 as mixed", "1 ¾"), ("10pm to 2am", "4 hours"),
+        ("from 1700000000 to 1700003600", "1 hour"), ("5!", "120"),
+        ("6 times 7", "42"), ("2 plus 3 times 4", "14"), ("5 squared", "25"),
+        ("100f to c", "37.7777777778 °C"), ("solve 2x+3=11", "x = 4"),
+        ("x^2 - 5x + 6 = 0", "x = 2  or  3"), ("(x-1)^2=0", "x = 1"),
+        ("$1000 at 5% for 10 years compounded annually", "$1,628.89"),
+    ]
+    assert '2026' in request(query="week 44 2026")['result']['value']; checks += 1
+    for query in ['days left in this month','workdays left in this month','time','time in brisbane + 4 hours']:
+        assert request(query=query).get('result'), query
+        checks += 1
+    for query in ["x^2+1=0","255 to base 37","sum(1, unknown(2))","15% tip on $30 split 0"]:
+        assert request(query=query).get('error'), query
+        checks += 1
+    numeric = request(query='123456')['result']
+    assert numeric['raw'] == '123456' and numeric['kind'] == 'Calculation'; checks += 1
     durations = []
     for query, value in raycast_observed + mathematical:
         start = time.monotonic()
@@ -62,7 +107,7 @@ try:
         checks += 1
     for query in ['2+', '(2+2', '1 GB in']:
         assert request(query=query).get('incomplete'), query; checks += 1
-    for query in ['Dia', 'My Schedule', 'Timers', 'Figma 2']:
+    for query in ['red', 'Dia', 'My Schedule', 'Timers', 'Figma 2']:
         assert not request(query=query).get('result'), query; checks += 1
     for query in ['100 USD in GBP', '1 BTC in USD']:
         answer = request(query=query)
@@ -83,6 +128,12 @@ try:
     assert curves[0]['points'][300] == [0, 0] and curves[0]['points'][-1] == [10, 100]
     assert curves[2]['points'][-1] == [10, 20] and curves[3]['points'][300][1] is None
     checks += 3
+    relation = request(mode="graph", expressions=["x^2+y^2=4", "a*x+b"], xmin=-4, xmax=4, a=1,
+                       parameters={"a":2, "b":3})["curves"]
+    points = [pt for pt in relation[0]["points"] if pt[0] is not None]
+    assert len(points)>100 and all(abs(x*x+y*y-4)<0.004 for x,y in points)
+    assert relation[1]["points"][300] == [0,3] and relation[1]["points"][-1] == [4,11]
+    checks += 2
     for expression in ['import("x")', 'x = 2', '[1,2,3]', 'window.alert(1)']:
         assert request(mode='graph', expressions=[expression], xmin=-10, xmax=10, a=1)['curves'][0]['error']
         checks += 1

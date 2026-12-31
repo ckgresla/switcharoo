@@ -1,0 +1,169 @@
+import AppKit
+
+extension App {
+    /// No hotkeys, clipboard writes, microphone access, or global preferences.
+    func workspaceChecks() {
+        precondition(VoiceVocabulary.lines(" Acme \n ACME\n New York \n") == ["Acme", "New York"])
+        let packet = try! VoiceVocabulary(words: ["Switcharoo"], fillers: ["hmm"]).packet()
+        precondition(packet.count > 4 && packet.dropFirst(4).first == 123)
+        precondition((try? VoiceVocabulary(words: Array(repeating: "test", count: 501)).packet()) == nil)
+        let board = NSPasteboard.withUniqueName()
+        board.setString("Before", forType: .string)
+        let saved = ClipboardSnapshot(board: board)!
+        board.clearContents()
+        board.setString("Dictated", forType: .string)
+        saved.restore(on: board, ifUnchanged: board.changeCount)
+        precondition(board.string(forType: .string) == "Before")
+        let change = board.changeCount
+        board.clearContents()
+        board.setString("New copy", forType: .string)
+        saved.restore(on: board, ifUnchanged: change)
+        precondition(board.string(forType: .string) == "New copy")
+        board.releaseGlobally()
+        let store = Workspace.shared
+        let model = LauncherModel()
+        precondition(store.directory == nil)
+        let app = LaunchableApplication(
+            name: "Demo", url: URL(fileURLWithPath: "/Demo.app"), bundleID: "test.demo")
+        func matches(_ query: String) -> [LauncherResult] {
+            model.query = query
+            return model.results(apps: [app])
+        }
+        precondition(!model.showingCommands)
+        model.showingCommands = true
+        precondition(!LauncherModel().showingCommands)
+        store.edit { $0.fullLauncher = true }
+        precondition(LauncherModel().showingCommands)
+        store.edit { $0.fullLauncher = false }
+        model.resetBrowsing()
+        precondition(!model.showingCommands)
+        let catalogIDs = Set(matches("").map(\.id))
+        precondition(catalogIDs == ["timers", "schedule", "dictation", "settings", "calculator", "snippets", "app:/Demo.app"])
+        precondition(matches("appearance").isEmpty && matches("left half").isEmpty)
+        precondition(!LauncherItemAction.actions(for: LauncherModel.barContext, model: model).contains { $0.id == "appearance" })
+        let json = """
+        {"SPBluetoothDataType":[{"device_connected":[{"Mouse":{"device_batteryLevelMain":"87%"}},
+        {"Buds":{"device_batteryLevelLeft":"35 %","device_batteryLevelRight":"0%","device_batteryLevelCase":"-1%"}}],
+        "device_not_connected":[{"Keyboard":{"device_batteryLevelMain":"81%"}}]}]}
+        """
+        let localBatteries = PowerLevel.local()
+        precondition(localBatteries.allSatisfy { (0...100).contains($0.percent) })
+        print("Local power sources read:", localBatteries.count)
+        let power = PowerLevel.connected(Data(json.utf8))
+        precondition(power.map(\.percent) == [87,35,0] && PowerLevel.connected(Data()).isEmpty)
+        print("Compact and Full defaults, search scope, and accessory power parsing passed")
+        precondition(matches("Demo").first?.id == "app:/Demo.app")
+        store.edit { $0.sources = [] }
+        precondition(matches("Demo").isEmpty)
+        precondition(matches("").map(\.id) == ["settings"])
+        precondition(matches("https://example.com").isEmpty)
+        precondition(matches("Settings").contains { $0.id == "settings" })
+        _ = matches("123+456")
+        precondition(model.calculatorQuery.isEmpty)
+        store.edit { $0.sources = SearchSource.allCases }
+        precondition(model.calculatorQuery == "123+456")
+        let calculator = CalculatorModel()
+        model.query = " now "
+        calculator.update(model.calculatorQuery)
+        precondition(calculator.canCopy && model.isNow && model.intent(answer: true) == .calculator)
+        precondition(model.searchHeight(calculator, count: 4) == 0)
+        model.navigate(.settings)
+        model.openSection("Voice")
+        model.settingsFilter = "model"
+        model.back()
+        precondition(model.settingsFilter.isEmpty && model.settingsSection == "Voice")
+        model.back()
+        precondition(model.settingsSection == "General" && model.route == .settings)
+        model.back()
+        precondition(model.route == .search && model.query == " now ")
+        precondition(
+            SettingsNavigation.step(0, by: -1, count: 4) == 3 && SettingsNavigation.step(3, by: 1, count: 4) == 0)
+        precondition(SettingsNavigation.matches("Open at login", filter: "LOG op"))
+        precondition(!SettingsNavigation.matches("Voice", filter: "Search"))
+        model.navigate(.settings)
+        model.openSection("Layout")
+        precondition(model.editingLayout && model.settingsHeight == LauncherPlacement.barSize.height)
+        model.addingWidget = true
+        model.back()
+        precondition(model.editingLayout && !model.addingWidget)
+        model.back()
+        precondition(model.route == .search && model.query == " now ")
+        let link = matches("https://example.com")
+        precondition(link.first?.id == "open-url" && model.intent(answer: true) == .web)
+        precondition(model.searchHeight(calculator, count: 1) == 0 && model.calculatorQuery.isEmpty)
+        let lookup = matches("weather in London")
+        precondition(lookup.first?.id == "google-lookup" && model.calculatorQuery.isEmpty)
+        precondition(model.intent(answer: true) == .google && model.searchHeight(calculator, count: 1) == 0)
+        model.choose(lookup[0])
+        precondition(model.route.isLookup)
+        model.back()
+        precondition(model.route == .search && model.query == "weather in London")
+        store.edit { $0.sources.removeAll { $0 == .google } }
+        precondition(matches("weather in London").isEmpty && model.lookup == nil)
+        store.edit { $0.sources = SearchSource.allCases }
+        calculator.update("")
+        model.query = ""
+        model.showingCommands = false
+        precondition(model.intent(answer: false) == .search && model.searchHeight(calculator, count: 0) == 0)
+        let note = "# Findings\n\n- One\n- Two\n\n> Next steps\n\n~~~\na = b\n~~~"
+        model.stage(note)
+        precondition(model.query == "Findings" && model.intent(answer: true) == .document)
+        precondition(model.searchHeight(calculator, count: 1) == 0)
+        let result = model.results(apps: [app])
+        precondition(result.count == 1 && result.first?.id == "reader")
+        precondition(model.calculatorQuery.isEmpty && model.query != note)
+        model.choose(result[0])
+        precondition(model.route == .reader && model.query.isEmpty && model.document == note)
+        model.hide(suspend: true)
+        model.open(model.route, resume: true)
+        precondition(model.route == .reader && model.document == note)
+        let org = ReadingBlock.parse("#+TITLE: Notes\n* TODO Review\n- [X] A task\n#+begin_src swift\n* raw\n#+end_src")
+        precondition(org.count == 4)
+        guard case .heading(1) = org[0].kind, case .heading(2) = org[1].kind, case .code = org[3].kind
+        else { fatalError("Bad Org blocks") }
+        precondition(String(org[3].body.characters) == "* raw")
+        let blocks = ReadingBlock.parse(note)
+        precondition(blocks.count == 5)
+        guard case .heading(1) = blocks[0].kind, case .code = blocks[4].kind else {
+            fatalError("Bad Markdown blocks")
+        }
+        model.back()
+        precondition(model.document.isEmpty && store.snippets.isEmpty)
+        let item = Snippet(title: "Review checklist", text: note)
+        store.update(item)
+        precondition(matches("Review checklist").first?.id == "snippet:" + item.id.uuidString)
+        model.editSnippet("First")
+        precondition(model.snippetEditor && model.draft.text == "First")
+        model.back()
+        precondition(!model.snippetEditor && model.route == .snippets)
+        model.back()
+        precondition(model.route == .search)
+        store.update(item, remove: true)
+        precondition(matches("Review checklist").isEmpty)
+        buildPanel()
+        let fixture = (1...31).map {
+            WindowRecord(windowID: UInt32($0), pid: 10, appName: "Example", title: "Row \($0)", icon: nil)
+        }
+        page(fixture, at: 0)
+        for i in 0..<31 {
+            precondition(rows[selected].windowID == UInt32(i + 1))
+            cycle(reverse: false)
+        }
+        precondition(rows[selected].windowID == 1)
+        cycle(reverse: true)
+        precondition(rows[selected].windowID == 31)
+        let catalog = (1...1000).map { SearchKey("Application \($0)", "tool") }
+        var elapsed: [Double] = []
+        for _ in 0..<30 {
+            let start = CACurrentMediaTime()
+            let ordinals = SearchKey.matches("app 82", in: catalog)
+            precondition(ordinals.contains(81))
+            elapsed.append((CACurrentMediaTime() - start) * 1000)
+        }
+        print("Workspace routes and switcher paging passed. 1,000-item search median \(elapsed.sorted()[15]) ms")
+        Task { @MainActor in
+            await self.offscreenSettingsChecks()
+            NSApp.terminate(nil)
+        }
+    }
+}

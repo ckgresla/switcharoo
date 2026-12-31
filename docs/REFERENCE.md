@@ -2,58 +2,98 @@
 
 <img src="../Resources/AppIcon.png" width="96" height="96" alt="Switcharoo kangaroo logo">
 
-A native macOS window switcher, window manager, and home for focused utility windows. Built with AppKit and SwiftUI, using Inter when installed and the system font otherwise.
+## Launcher
 
-## Switching and commands
+The default shortcut is ⌥⌘Space. Existing shortcuts are preserved. To use ⌘Space, free it in Spotlight first, then open **Settings · Shortcuts**, choose Launcher and press the new combination. Right-click a shortcut to reset it.
 
 | Key | Action |
 | --- | --- |
-| Option+Cmd+Space (configurable) | Open or dismiss the launcher |
-| Cmd+Tab / Cmd+Shift+Tab | Quick switching; release Command to switch |
-| Option+Tab / Option+Shift+Tab | Search open windows |
-| Type `>` in search | Find placements, saved layouts, My Schedule, or Timer |
-| Up/Down, Ctrl+K/J, Tab | Move selection |
-| Enter / Escape | Open selection / cancel |
-| Cmd+M / Cmd+H / Cmd+Q / Cmd+Option+Q | Minimize / hide / quit / force-quit the highlighted app |
-| Cmd+, | Switcharoo Settings |
+| ⌘, | Open Settings in the active panel |
+| ↓ or magnifier | Browse commands |
+| ⌘K | Contextual actions for the current result or bar |
+| ⌥Tab | Search windows |
+| ⌘Tab | Cycle and release Command to switch |
+| Shift with either switcher | Reverse direction |
+| ⇧⌘D | Begin dictation for review |
+| ⌥Space | Hold to dictate, release to insert |
+| Esc | Clear a Settings filter, go back one page, or dismiss the launcher |
 
-Paste an HTTP(S) URL or a bare domain into the launcher to select **Open URL**. Enter or a click opens it in the default browser; bare domains use HTTPS. Cmd+K also offers Copy URL. URLs bypass calculator evaluation and are not saved in launch history.
+The default bar is 600 × 72 points with a magnifier and a blinking caret. The leading symbol changes with the input. Enter copies an answer, opens an HTTP(S) URL in the default browser, or opens a staged document. Bare domains use HTTPS. The launcher shortcut hides and resumes the same panel, including the current page, selection, filter and temporary document. Hiding a recording cancels capture. Submitting clears the search. Leaving Text discards the temporary document. Clicking elsewhere leaves the panel open.
 
-The primary launcher is a 700-point floating modal. The wand or Down opens commands beneath the search field; compact/open preference persists across invocations and restarts. The bar shows only explicitly pinned items; an unpinned bar stays empty. Launch counts and recency persist locally and rank both the full command list and equally relevant typed matches. Exact name matches remain first; merely highlighting a result does not count as a launch. The plus button opens a searchable pin picker (up to three); right-click and Shift+Cmd+P also pin or unpin. The compact launcher keeps two decks: a 50-point search field and a tight 40-point control row containing the wand, plus, optional pins, and primary action. Cmd+K opens searchable contextual actions with shortcut badges: open, reveal in Finder (Cmd+Enter), package contents (Option+Cmd+Enter), copy path (Option+Cmd+C), and pin/unpin. With no visible selection, Cmd+K offers bar actions: Browse Commands, Pin an Item, Switcharoo Settings, and Toggle System Appearance. The compact bar keeps these actions keyboard-only. Escape closes the action panel and restores search focus. Cmd+, opens Switcharoo Settings from the launcher, Option-Tab, or Command-Tab. Window Management is a settings subpage. My Schedule and named timers open within it. Both launcher and Option-Tab search regions are 50 points high, with vertically aligned 17-point Inter text, no idle prompt, and the same steady native caret as Option-Tab. Option-Tab has no idle title label; result icons are 20 points. Open mode includes the complete app, tool, window-command, and saved-layout catalog with arrow-key selection. The application scan also retains running apps outside the usual folders and resolves Finder directly through macOS. The wand uses the bundled Lucide `wand-sparkles` artwork. Drag an empty composer margin or the empty space in its bottom bar to reveal thirds and center guides; buttons and menu items never initiate dragging. Soft gray rounded hover states identify clickable items. Release within 18 points to snap the modal center to a guide. Its position is remembered per saved display, with a fallback when that display is disconnected.
+Use **Settings · General** to change appearance, animations, corners, login behavior and launcher size. Compact starts with the bar alone. Full opens the scrollable list. Browsing with ↓ or the magnifier does not change this preference. Select System, Light or Dark using the swatches. Open Animations to preview transitions by hovering. Hover over the magnifier to reveal the filter. Click it or press ⌘F to keep it open. Typing filters the current page immediately, even when the field is collapsed. ↑ and ↓ move, Return activates the selected row and Esc returns to the previous level. **Search** toggles applications, calculator, links, Google lookups, utility tools and snippets. Appearance and window management are configured only in Settings. Settings stays reachable. **Menu bar** controls Switcharoo's own status menu. Click the arrows to reorder enabled commands or press ⌥Return to move down and ⇧⌥Return to move up.
 
-Legacy standalone Schedule and Timer windows still appear in the switcher.  The panel has a searchable command list and an editor for each result. Closing one leaves Switcharoo running; a timer continues in the background. Cmd+W closes a tool window; Control+Cmd+F toggles native fullscreen. When a tool window is highlighted, the switcher's quit actions close that window instead of terminating Switcharoo.
+## Google lookups
+
+The launcher recognizes `weather in London`, `stock Apple`, `$AAPL`, `BA1444 tomorrow` and `time from Paris to Lyon by car`. Press Return or click the lookup control to send that query to Google in a nonpersistent WebKit session. Esc returns to the original query. **Open in browser** (⌘Return) opens the page externally. A selected external result needs confirmation. Google controls availability, consent, freshness, and formatting. The embedded pages cannot feed figures back into an equation. Turn recognition off in **Settings · Search · Google lookups**. Workspaces saved with an older source list can opt in there.
+
+## Layout and configuration
+
+Drag the top or bottom margin of the bar to position it. Hold Option at release to bypass snapping. Choose **Settings · Layout** or right-click the magnifier and choose **Edit layout**. The launcher stays open with the same alignment guides used during a normal bar drag. Drag the grip on the left to move it, including across displays. Pull the lower-right grip diagonally inward for rounder corners or outward for flatter ones. Use **Add widget** (⌘N) to place a clock, date, battery readout or timer and drag it into position. Right-click a widget to change its background or visibility or remove it. Positions and corners save when you release the mouse. Return or Esc leaves Layout.
+
+In **Settings · General**, drag the Corners slider to preview a radius from 0 to 36 points. With an empty filter, use ↑ and ↓ to select Animations or Corners and ← and → to adjust the value. The number menu offers three preset shapes. Smooth is the default. Instant skips animation, Fade changes opacity, Glide adds vertical movement and Haze briefly softens content. macOS Reduce Motion overrides the stored preference.
+
+Search results can grow upward near a screen edge. The input returns to its saved position when leaving a tall page.
+
+Timers shows the nearest running deadline. Batteries shows the Mac and connected accessories with battery data reported by macOS, rotating through three readings at a time. A shared background refresh runs every two minutes while the widget is visible. Device readings stay in memory. Local clocks use `"zone": "system"`. The clock picker defaults to **Follow system time zone**. Explicit city clocks keep their zone. Date widgets, `now`, the bar clock and Schedule follow macOS. The calculator worker restarts on the next evaluation after a time zone change. Each of the 12 available widget slots has an optional background and an **Always show** switch. The default is to appear with the launcher. Right-click the time result to add a local clock. Right-click a widget to remove it.
+
+The directory is `~/Library/Application Support/switcharoo`. **Advanced** reveals or reloads the configuration. For external edits, start from a copy of `workspace.json`, or generate defaults for a new file. Validate the candidate before replacing the file atomically and sending the reload notification.
+
+```sh
+bin=.build/switcharoo.app/Contents/MacOS/switcharoo
+"$bin" --default-workspace
+"$bin" --validate-workspace /path/to/candidate.json
+"$bin" --reload-workspace
+```
+
+`fullLauncher`, `showTimers` and `showTime` default to false. `saveDictations` defaults to true. Older `clearOnDismiss` and `showVoice` flags are ignored. These keys contain preferences only.
+
+`sources` and `menu` are arrays of unique IDs. The order in `menu` is the display order. An empty menu hides the status icon. `corners` accepts `rounded`, `soft` or `flat`. An optional numeric `radius` from 0 to 36 overrides the preset. The optional `motion` accepts `instant`, `fade`, `smooth`, `glide` or `haze`. The optional `position` stores `displayID`, `centerX` and `top`. The `clocks` array accepts a UUID `id`, a time zone `zone`, `label`, normalized center coordinates `x` and `y` measured from the bottom left, a numeric `display`, and optional `kind` (clock, date, batteries or timers), `background` and `alwaysVisible`. Legacy text widgets remain readable in this file. Secrets do not belong here.
+
+## Text and Snippets
+
+Paste multiline text, a Markdown or Org heading, or more than 400 UTF-8 bytes. Org display supports titles, outlines, tasks, common inline styles, links, quotes and source blocks. It never runs code or expands includes. Text accepts up to 2 MB and supports headings, lists, task markers, quotes, fenced code and inline formatting. Return opens Text. ⌘O opens a detachable native window. **Copy raw text** preserves the source. Documents stay in memory unless you save a snippet.
+
+Snippets are stored separately as plaintext in `snippets.json`. Use ⌘F to search the library, ⌘N to start a draft, and ⌘S to save. Esc returns to the library, where **Continue draft** reopens unsaved edits. Choosing a snippet from launcher results copies it. Insert uses the clipboard and checks the previous app's process ID, Accessibility permission and clipboard change count before sending Paste.
+
+## Voice
+
+Hold **⌥Space** to record in a small system-wide panel. Release to insert. Under **Settings · Voice**, disable **Hold shortcut to talk** to press once to start and again to finish. **Copy only** leaves the dictation on the clipboard. **Restore clipboard after pasting** restores previous items if the clipboard has not changed. The configuration keys are `pushToTalk`, `copyVoiceOnly` and `restoreVoiceClipboard`. Esc cancels. Paste needs Accessibility and the original app to regain focus. If another app owns the shortcut, release it there or change **Settings · Shortcuts · Voice Transcription**. Your saved binding takes precedence.
+
+**Settings · Voice · Vocabulary** accepts one name or phrase per line. Use ⌘S to save. Disable cleanup to keep fillers and stutters. If enabled, leave the filler list empty for language defaults or replace it with your own words. These lists are stored in local app preferences. **Play recording sounds** and **Add a space after dictation** are off by default.
+
+**Settings · Voice · Show live text** replaces the shortcut waveform with a wide, two-line preview. It estimates the last six seconds of speech locally, up to once a second. Provisional words can change. The complete recording is decoded separately before saving or pasting, and provisional predictions are never saved. Click the waveform to see words or click the words to switch back for this recording. The waveform skips preview inference. The optional configuration key is `liveDictation`.
+
+Open **Voice Transcription** in the launcher to record for review. Use the history icon (⇧⌘H) to search recent text, copy a row, open and edit an entry, save with ⌘S, or delete it. Esc steps back to your current draft. History records each finished utterance before delivery, even when the previous app does not accept Paste. A combined review draft is separate from individual recordings.
+
+Switcharoo saves text and timestamps by default in a local SQLite file, `~/Library/Application Support/switcharoo/Voice/history.sqlite3`. The file is owner-only and unencrypted. Entries remain until deleted. **Settings · Voice · Save dictations on this Mac** controls future saves. Turning it off leaves existing entries available. Switcharoo does not import Handy transcripts or store audio files. The microphone feeds a serial worker in chunks, preferring pauses after 25 seconds and cutting at about 50 seconds. There is no total duration limit. Continuous speech at the boundary can split a word. A partial result is held for review.
+
+**Settings · Voice** selects or downloads Parakeet V2 or V3. **On this Mac** indicates an external model. To become independent of Handy's data directory, choose **Keep a copy in Switcharoo**, wait for **In Switcharoo**, then verify a dictation. The original model and Handy history remain untouched. See [model discovery](../lib/README.md).
 
 ## Window management
 
 40 built-in actions cover halves, quarters, thirds, two-thirds, fourths, sixths, maximize, maximize one axis, center, edge moves, grow/shrink, display moves, fullscreen, undo/redo, and a centered 800 × 1,000 point Chat Window. Repeating a half moves to the adjacent display by default, matching the audited Raycast setting. The defaults follow the Raycast bindings used during development, including Control+Option+Left/Right, Return to maximize, and C to center.
 
-Settings support shortcut recording, custom point or percentage sizes and offsets, nine anchors, display targeting, desktop/tile gaps, repeated-half cycling, aliases, import/export, and saved layouts. Capture records visible windows; restore matches windows in running apps by title with an ordinal fallback. Closed windows and unavailable apps are reported; they are not launched. A disconnected saved display falls back to the current display.
+In **Settings · Window Management**, type to filter, press Return to edit and ⌘S to save. The ellipsis menu offers custom commands, layout capture, import and export. Settings support shortcut recording, custom point or percentage sizes and offsets, nine anchors, display targeting, desktop/tile gaps, repeated-half cycling, aliases, import/export, and saved layouts. Capture records visible windows; restore matches windows in running apps by title with an ordinal fallback. Closed windows and unavailable apps are reported; they are not launched. A disconnected saved display falls back to the current display.
 
-Settings are stored in `~/Library/Application Support/switcharoo/window-management.json`, with the preceding saved version in `.json.previous`. Invalid settings remain on disk and disable global window shortcuts until repaired. Shortcut conflicts are visible in General; disable matching bindings in Raycast, then choose **Retry Shortcuts**. Window commands remain accessible when global shortcuts are paused.
+Settings are stored in `~/Library/Application Support/switcharoo/window-management.json`, with the preceding saved version in `.json.previous`. Invalid settings remain on disk and disable global window shortcuts until repaired. For shortcut conflicts, disable matching bindings in other apps and choose **Retry Shortcuts**. Window commands remain accessible when global shortcuts are paused.
+
+The switcher takes one WindowServer snapshot, separates visible and other-Space windows and combines them with background Accessibility results. Standard windows and fullscreen documents remain eligible. Known panels, helpers and unconfirmed transparent or tiny surfaces are filtered. A fullscreen ID may remain available for up to ten minutes after a missing AX reply. A running app can be an activation fallback when macOS withholds its window list. Run `.build/switcharoo.app/Contents/MacOS/switcharoo --index-benchmark` to time read-only enumeration without changing focus.
 
 The external-window executor uses a bounded serial queue, AX timeouts, readback, and per-window undo/redo history. Switcharoo's own tool windows use AppKit on the main thread. Window switching remains independent of calendar loading and timer updates.
 
 This is a first implementation, not a claim of full Raycast parity. It does not include drag-to-edge snapping, automatic tiling rules, moving windows between Spaces, or Raycast's full extension ecosystem. App minimum sizes and macOS fullscreen constraints still apply. Saved layouts currently exclude Switcharoo's own utility windows.
 
-## Currency conversions
+## Calculations
 
-Type `100 USD in EUR`, `$100 to GBP`, or `0.1 BTC to USD` in the launcher. The native backend retrieves public Google Finance quotes using only the currency pair. Results show the provider timestamp. Fiat quotes cache for 15 minutes and crypto for one minute; failed refreshes explicitly label usable cached data. Refresh retries immediately. Enter copies the formatted answer, Cmd+Enter copies the raw number, and Shift+Cmd+Enter includes the question. These launcher submit actions then dismiss the modal and restore the previous window; pending or stale answers neither copy nor dismiss. Google's page formats can change; unsupported pairs and unverifiable quotes show an error rather than an invented rate.
-
-The native launcher uses SoulverCore 3.5.1 for natural-language math, scientific functions, percentages, dimensional units, SI/IEC storage, bit/byte bandwidth, transfer duration, financial calculations, workdays, holidays, dates, and timezones. `(1GB per second ) in Mb` returns `8,000 Mbit/s`. Enter copies the formatted result; Cmd+Enter copies the raw value; Shift+Cmd+Enter includes the query. The Actions menu adds swapping units, using the answer as input, pinning, history, and rate refresh. Calculator Settings controls automatic units and base REM size. History is local, searchable, deduplicated, and pruned after three months except pinned entries. Calculations are saved when copied or the launcher is dismissed; selecting history re-evaluates it with current time/rates. CSS color inputs support HEX/RGB/HSL/HWB/Lab/LCH/OKLab/OKLCH, with a swatch and format-copy actions.
-
-Open Calculator for up to six y=f(x) expressions, parameter a, pan, zoom, and saved expressions. This graph workspace is not full Desmos: implicit plots, tables, regressions, and arbitrary sliders are not implemented. Calculator parity evidence and remaining differences are listed in [calculator coverage](../CALCULATOR_PARITY.md).
-
-A separate persistent worker hosts SoulverCore, Culori 4.0.2 for CSS colors, and Math.js 14.8.1 for graph samples. Startup warms both the worker and its parser asynchronously. A two-second request deadline kills a stuck worker and the next request restarts it. Input waits for 100 ms of idle time; complete `now`, `today`, `tomorrow`, and `yesterday` queries use 20 ms. The previous result remains visible while typing, but cannot be copied after its query changes; obsolete replies never replace the current answer. Network requests run outside the worker so they cannot block subsequent math. Escape/hotkey dismissal restores the previously focused window before ordering out the launcher; switching to another app never steals focus back.
-
-Run `./fetch-calculator-sdk.sh` once before building. The SDK is downloaded from the vendor, checksum-verified, and kept under ignored `.build/dependencies`. Personal/private use is permitted under the vendor terms; obtain the applicable Soulver license before distributing a bundle containing it. See [third-party notices](../THIRD_PARTY_NOTICES.md).
-
-Tool panels use monochrome controls and compact headers. Option-Tab and Command-Tab share 700-point width, 21-point corners, 36-point rows, 20-point icons, Inter typography, and neutral gray selection. Their app-name/icon/window-title layout is preserved; Command-Tab stays headerless. Launcher appearance disables AppKit's default panel animation. Catalog rankings and shortcut lists are cached and warmed when the catalog changes.
+See [calculator coverage](../CALCULATOR_PARITY.md) for examples, actions, tests and limits. The app requests a currency pair from Google Finance for live quotes. Stale cached data is labeled.
 
 ## Utility windows
 
 **My Schedule** displays events from calendars configured in macOS. Connect calendars in the window to grant access. Choose a day, search events, filter calendars, expand details, copy details, or open recognized meeting links. This version reads events; event creation and editing remain in Calendar. No permission prompt appears merely from starting Switcharoo.
 
-**Timers** supports presets, custom durations from one second to 24 hours, pause/resume, persisted deadlines, and local notifications. Sleep does not slow the countdown. Notifications require macOS permission; when disabled, Switcharoo plays a sound at completion while it is running. Up to 64 independent named timers can run together. Each has separate pause/resume, restart, deletion, and notification state. System notification delivery may be affected by Focus settings.
+Enable **Settings · Advanced · Show active timers in bar** to show the soonest remaining time and the number of other running timers. Click the indicator for the complete list. The same page controls the clock.
+
+**Timers** opens a list with the newest timer first. Press ⌘N or click **+** to create a timer. Name the timer and press Return to move to When. Enter minutes, `mm:ss`, `hh:mm:ss`, `90s`, `1h 15m`, `two hours and twenty minutes` or `at 7:30 pm`. Use `at` or `until` for local clock times. A past time targets the next occurrence within 24 hours. The chevron opens common durations. Check the local end time and press Return or click Play. The circle on the left pauses or resumes a timer. The menu beside the time offers Rename, Restart and Delete. The app supports custom durations from one second to 24 hours, pause/resume, persisted deadlines, and local notifications. Sleep does not slow the countdown. Notifications require macOS permission; when disabled, Switcharoo plays a sound at completion while it is running. Up to 64 independent named timers can run together. Each has separate pause/resume, restart, deletion, and notification state. System notification delivery may be affected by Focus settings.
 
 Native tool windows share `ToolWindowHost`; new utilities can register a SwiftUI view without coupling it to window enumeration or the AX executor.
 
@@ -71,71 +111,24 @@ Native tool windows share `ToolWindowHost`; new utilities can register a SwiftUI
 
 ## Build and verify
 
-Requires macOS 14+, the Swift command-line toolchain, and Accessibility permission for controlling other apps. The natural-language calculator requires the SoulverCore SDK; Math.js and Culori are bundled JavaScript dependencies.
-
 ```sh
-./setup-dev-cert.sh  # once: stable signing identity preserves Accessibility trust
 ./fetch-calculator-sdk.sh
-./test.sh            # geometry, settings, timers, placement, rates, and shortcuts
-./build.sh --build-only
-./build.sh --install
+./scripts/check.sh
+VOICE_TEST=1 ./scripts/check.sh
+LONG_VOICE_TEST=1 VOICE_TEST=1 ./scripts/check.sh
+./scripts/build-walkthrough.sh
 ```
 
-The build compiles and verifies `.build/switcharoo.app` before installation. Installing preserves the previous app in `.build/installed-backups/`. Installation over an existing app requires the stable `Switcharoo Dev` signing identity; a build-only run can use an ad-hoc signature when that identity is unavailable. Restore a backup app to `/Applications/switcharoo.app` to roll back the binary.
+The check script runs Rust tests and Swift checks, stages and verifies a signed app, tests the calculator worker and checks the workspace and Settings with hidden native views. An AppKit session is required. The voice option needs an installed model and uses synthetic speech. The long test also checks that 208 seconds of speech survive chunking and a read from a temporary history database. To exercise a fresh model download in a temporary folder, run `cargo test --manifest-path lib/handy/Cargo.toml --release --locked fresh_install -- --ignored`.
 
-`Tests/WindowFixture.swift` and `--wm-smoke-test` provide an opt-in native AX test against a disposable fixture app, with independent bounds readback. `--tools-preview` renders light/dark Schedule previews with labeled example events. Neither mode starts global switcher interception.
+Run `.build/switcharoo.app/Contents/MacOS/switcharoo --lookup-check` to load a sample London weather query from Google in a hidden web view. This opt-in diagnostic needs a network connection.
 
-MIT. See [third-party notices](../THIRD_PARTY_NOTICES.md) for the Rectangle implementation reference and font notes.
+The walkthrough script uses the staged bundle and offscreen sample panels. It generates `assets/switcharoo-demo.mp4` with scripted cursor movements and transitions, then verifies frame timing and keyframe spacing. It needs access to the macOS H.264 encoder. For local development only, `DESKTOP_TESTS=1 ./scripts/check.sh` additionally takes focus, opens a temporary fullscreen Space and moves disposable fixture windows. It requires Accessibility. Do not run it while the desktop is in use.
 
-### Calculator validation
+Use `./build.sh --build-only` to stage a bundle. `./build.sh --install` replaces and starts the installed app, keeping a backup in `.build/installed-backups`. A stable Switcharoo Dev identity is required to replace an existing installation. See [notices](../THIRD_PARTY_NOTICES.md) before sharing a build.
 
-After `./build.sh --build-only`, run `./test-calculator.sh` for worker calculations and process recovery. Pass an installed executable path as the first argument to test that bundle instead. The worker tests exercise the installed native SDK and bundled JavaScriptCore runtime. Interaction tests cover 20/100 ms debounce, stable results, cancellation, currency orchestration, and persistent history.
+## Source map
 
-The compact composer is the saved placement anchor. Expansion preserves its screen
-coordinates: normally results grow below it, while low placements grow above it.
-When neither side fits the full content, results scroll within the available space
-instead of pushing the bar. Direction stays stable across queries. Upward lists put
-the highest-ranked item nearest the input, with arrow navigation matching that order.
-Dragging and alignment guides snap the composer rather than the expanded rectangle.
+`Sources/App` coordinates startup, `Launcher` owns presentation and search, `Switcher` owns discovery and focus, `Windows` handles geometry and actions, and `Shortcuts` registers bindings. `Workspace` holds Settings, persistence and tools. `Calculator` and `Dictation` talk to their separate workers. Native integration fixtures live in `Diagnostics`. Unit tests live in `Tests`.
 
-My Schedule shows eight days grouped by date, with an upcoming-event summary, title filtering, arrow navigation, and event detail disclosure. Calendar markers use EventKit calendar color metadata.
-
-Search for `Toggle System Appearance` to switch macOS light/dark mode. Switcharoo also has persistent `Switcharoo Appearance: System`, `Light`, and `Dark` commands. System uses live AppKit inheritance; toggling macOS never replaces that preference with a fixed theme. The system command uses System Events and macOS may request Automation access on first use.
-
-Shortcut badges in Settings are clickable recorders. Press a chord to apply an app shortcut immediately; Escape cancels. Right-click an app binding for Reset Shortcut. Window Management list badges also record directly into the draft; Save applies those changes. Forward/reverse switcher chords reserve Shift for reverse cycling. Conflicting app/window bindings and shortcuts claimed by another app are rejected with the old app configuration restored. App bindings persist in the `app.shortcuts` preference. All Switcharoo global shortcuts pause while recording; losing focus ends recording.
-
-
-### Focus and native regression checks
-
-Opening the launcher from Option-Tab cancels the unconfirmed selection. Escape
-returns to the application/window that was focused before entering Switcharoo.
-Changing the highlighted row never changes this return target. Dismissing the
-switcher clears its rows, selection, and quick-switch state; late callbacks from a
-hidden switcher cannot commit or cancel another window. Explicit Enter or row clicks
-still switch windows; Command-Tab retains release-to-commit behavior.
-
-Opt-in checks below briefly open native Switcharoo panels and restore focus. Avoid
-interacting with the switchers during their short runs. The results are written to
-`/tmp/switcharoo-focus-regression.json` and
-`/tmp/switcharoo-focus-handoff-regression.json` respectively.
-
-```sh
-open -n .build/switcharoo.app --args --focus-regression
-open -n .build/switcharoo.app --args --focus-handoff-regression
-```
-
-The factory launcher binding remains Option+Command+Space. Click its binding in
-Settings to choose Command+Space once it is free from other launchers or Spotlight.
-
-## Refresh screenshots
-
-After building, run `.build/switcharoo.app/Contents/MacOS/switcharoo --readme-preview`.
-This renders native views offscreen without registering shortcuts or taking focus.
-Launcher preferences are isolated; calendar, timer, and window content use sample data.
-Captures are written to `/tmp/switcharoo-readme-*.png` and
-`/tmp/switcharoo-style-{option,command}-tab.png`. Review them before replacing the
-README images in `assets/`.
-
-Run `./scripts/build-readme-gif.sh` (ImageMagick required) after updating the
-six PNG captures in `assets/` to regenerate the centered README animation.
-The loop uses sample data and holds each native view for a few seconds.
+The optional GitHub Actions configuration in `scripts/macos-checks.yml.example` is inactive. The local checks run independently of Actions.

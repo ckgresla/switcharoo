@@ -12,6 +12,12 @@ import Foundation
         precondition(normal.result?.value == "125 MB/s")
         let again = await query(engine,"0.1 + 0.2")
         precondition(again.result?.raw == "0.3")
+        engine.systemZone = { "Pacific/Honolulu" }
+        let west = await query(engine, "2026-10-10T00:00:00Z")
+        engine.systemZone = { "Asia/Tokyo" }
+        let east = await query(engine, "2026-10-10T00:00:00Z")
+        print("Worker local time:", west.result?.value ?? "?", east.result?.value ?? "?")
+        precondition(west.result != nil && east.result != nil && west.result?.value != east.result?.value)
         engine.stop()
         // A deterministic hung worker exercises the actual kill/restart path.
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -42,6 +48,6 @@ import Foundation
         let recovered = await query(slow,"2+2")
         precondition(recovered.result?.value == "4")
         slow.stop()
-        print("4 calculator process checks passed (IPC, reuse, deadline, recovery)")
+        print("5 calculator process checks passed (IPC, reuse, deadline, recovery)")
     }
 }

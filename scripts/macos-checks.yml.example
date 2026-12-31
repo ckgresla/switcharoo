@@ -1,0 +1,16 @@
+name: macOS checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify pinned calculator SDK
+        run: ./fetch-calculator-sdk.sh
+      - name: Build and run Swift and Rust checks
+        run: ./scripts/check.sh

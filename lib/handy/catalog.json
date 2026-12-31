@@ -1,0 +1,25 @@
+{
+  "identifier": "com.pais.handy",
+  "models": [
+    {
+      "id": "parakeet-tdt-0.6b-v2",
+      "name": "Parakeet V2",
+      "description": "English only. The best model for English speakers.",
+      "filename": "parakeet-tdt-0.6b-v2-int8",
+      "url": "https://blob.handy.computer/parakeet-v2-int8.tar.gz",
+      "sha256": "ac9b9429984dd565b25097337a887bb7f0f8ac393573661c651f0e7d31563991",
+      "size_mb": 451,
+      "recommended": false
+    },
+    {
+      "id": "parakeet-tdt-0.6b-v3",
+      "name": "Parakeet V3",
+      "description": "Fast and accurate. Supports 25 European languages.",
+      "filename": "parakeet-tdt-0.6b-v3-int8",
+      "url": "https://blob.handy.computer/parakeet-v3-int8.tar.gz",
+      "sha256": "43d37191602727524a7d8c6da0eef11c4ba24320f5b4730f1a2497befc2efa77",
+      "size_mb": 456,
+      "recommended": true
+    }
+  ]
+}

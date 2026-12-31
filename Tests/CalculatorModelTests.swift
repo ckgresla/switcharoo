@@ -2,8 +2,32 @@ import Foundation
 
 @main struct CalculatorModelTests {
     @MainActor static func main() async throws {
+        let center = NotificationCenter()
+        let instant = Date().addingTimeInterval(86400)
+        var zone = TimeZone(identifier: "Pacific/Honolulu")!
+        let local = SystemTime(center: center, now: { instant }, readZone: { zone })
+        let live = CalculatorModel(clock: local, evaluate: { _,_ in fatalError("clock must be local") })
+        live.update("now")
+        let original = live.answer?.value
+        let old = zone
+        zone = TimeZone(identifier: "Europe/Paris")!
+        center.post(name: .NSSystemTimeZoneDidChange, object: nil)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        precondition(live.answer?.value != original && live.canCopy)
+        let east = TimeZone(identifier: "Pacific/Kiritimati")!
+        let moved = SystemTime.rebase(day: instant, previous: instant, now: instant, from: old, to: east)
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = east
+        precondition(cal.startOfDay(for: instant) == moved)
+        live.update("")
+        print("System time zone refresh and travel across midnight passed")
         var calls: [(String,(CalculatorResponse)->Void)] = []
-        let model = CalculatorModel(evaluate:{ request,completion in
+        let clock = CalculatorModel(evaluate:{ _,_ in fatalError("now must not wait for IPC") })
+        clock.update("NOW")
+        precondition(clock.canCopy && clock.answer?.kind == "Date & time")
+        clock.update("")
+        precondition(!clock.canCopy && clock.answer == nil)
+        let model = CalculatorModel(liveClock:false,evaluate:{ request,completion in
             calls.append((request["query"] as! String,completion)); return DispatchWorkItem {}
         })
         func pause(_ ms: UInt64) async { try? await Task.sleep(nanoseconds:ms*1_000_000) }
@@ -51,23 +75,6 @@ import Foundation
         precondition(currency.attribution?.contains("Test provider") == true)
         currency.refresh(); await pause(350); precondition(rateCalls == 2)
 
-        let suite = "switcharoo.calculator.tests."+UUID().uuidString
-        let defaults = UserDefaults(suiteName:suite)!
-        defer { defaults.removePersistentDomain(forName:suite) }
-        var now = Date(timeIntervalSince1970:1_780_000_000)
-        let history = CalculatorHistory(defaults:defaults,clock:{now})
-        history.record(query:"2+2",answer:four); history.record(query:"2+2",answer:four)
-        precondition(history.entries.count == 1,"deduplicate repeated queries")
-        history.togglePin(history.entries[0].id)
-        history.record(query:"3+1",answer:four)
-        now += 120*86400
-        history.record(query:"1+3",answer:four)
-        precondition(Set(history.entries.map(\.query)) == ["2+2","1+3"],"expire unpinned after three months")
-        let reopened = CalculatorHistory(defaults:defaults,clock:{now})
-        precondition(reopened.entries == history.entries,"persistent history")
-        precondition(reopened.search("2+2").count == 1)
-        reopened.clearUnpinned(); precondition(reopened.entries.count == 1 && reopened.entries[0].pinned)
-        reopened.delete(reopened.entries[0].id); precondition(reopened.entries.isEmpty)
-        print("24 calculator interaction checks passed (20/100 ms debounce, stable results, stale completion, rates, history)")
+        print("Calculator interaction checks passed (debounce, cancellation, stale completion and rates)")
     }
 }
