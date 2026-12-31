@@ -6,6 +6,11 @@ import Foundation
         defer { try? FileManager.default.removeItem(at: temp) }
         let store = Workspace(directory: temp)
         let initial = store.config
+        var legacy = initial
+        legacy.sources += [.appearance, .windows, .layouts]
+        let upgraded = try Workspace.decode(JSONEncoder().encode(legacy))
+        precondition(upgraded.sources == initial.sources)
+        precondition(!store.addWidget(.text, label: "No new notes") && WidgetKind.allCases == [.clock, .date, .batteries, .timers])
         precondition(
             store.edit { cfg in
                 cfg.sources.removeAll { $0 == .calculator }
@@ -53,9 +58,9 @@ import Foundation
             store.edit {
                 $0.position = pos
                 $0.corners = .flat
-                $0.clearOnDismiss = false
+                $0.fullLauncher = true
             })
-        precondition(store.addWidget(.text, label: "Check notes", display: 4))
+        precondition(store.addWidget(.batteries, display: 4))
         precondition(store.addWidget(.date, display: 4))
         precondition(
             store.edit {
@@ -70,7 +75,8 @@ import Foundation
         precondition(!saved.clocks[1].hasBackground && !saved.clocks[1].visible(launcher: false))
         precondition(saved.clocks[1].visible(launcher: true) && saved.clocks[2].visible(launcher: false))
         precondition(saved.clocks.allSatisfy { area.contains($0.frame(in: area)) })
-        precondition(!store.addWidget(.text, label: String(repeating: "x", count: 37)))
+        precondition(!store.addWidget(.clock, label: String(repeating: "x", count: 37)))
+        precondition(saved.fullLauncher == true && initial.fullLauncher != true)
         precondition(!store.edit { $0.radius = 37 })
         precondition(!store.edit { $0.radius = -1 })
         store.previewRadius = 18

@@ -9,7 +9,6 @@ final class WMPreferencesState: ObservableObject {
     static let shared = WMPreferencesState()
     @Published var draft = WindowManager.shared.configuration
     @Published var selection = "left-half"
-    @Published var search = ""
     @Published var message = ""
     @Published var error = false
     @Published var editing = false
@@ -17,14 +16,7 @@ final class WMPreferencesState: ObservableObject {
 struct WMPreferencesView: View {
     @ObservedObject var manager: WindowManager
     @ObservedObject private var state = WMPreferencesState.shared
-    var embedded = false
-    var onBack: (() -> Void)?
-    init(manager: WindowManager, embedded: Bool = false, onBack: (() -> Void)? = nil) {
-        self.manager = manager
-        self.embedded = embedded
-        self.onBack = onBack
-    }
-    @FocusState private var searchFocused: Bool
+    @ObservedObject var model: LauncherModel
     @Environment(\.colorScheme) private var scheme
     private var draft: WMConfiguration {
         get { state.draft }
@@ -34,10 +26,7 @@ struct WMPreferencesView: View {
         get { state.selection }
         nonmutating set { state.selection = newValue }
     }
-    private var search: String {
-        get { state.search }
-        nonmutating set { state.search = newValue }
-    }
+    private var search: String { model.settingsFilter }
     private var message: String {
         get { state.message }
         nonmutating set { state.message = newValue }
@@ -65,50 +54,18 @@ struct WMPreferencesView: View {
                     ?? false)
         }
     }
-    private var selectedName: String {
-        draft.commands.first { $0.id == selection }?.name ?? draft.scenes.first {
-            "scene:\($0.id.uuidString)" == selection
-        }?.name ?? "General"
+    private func openSelection() {
+        guard entries.contains(where: { $0.id == selection }) else { return }
+        editing = true
     }
     var body: some View {
         VStack(spacing: 0) {
-            PanelHeader(
-                editing ? selectedName : "Window Management",
-                back: {
-                    if editing {
-                        editing = false
-                        searchFocused = true
-                    } else if let onBack {
-                        onBack()
-                    } else {
-                        NSApp.keyWindow?.close()
-                    }
-                }
-            ) {
-                if changed { Text("Unsaved").font(.caption).foregroundStyle(.secondary) }
-                if !editing {
-                    TextField("Find a command", text: $state.search).textFieldStyle(PanelField()).frame(width: 220)
-                        .focused($searchFocused)
-                        .onSubmit {
-                            if !entries.isEmpty {
-                                editing = true
-                                searchFocused = false
-                            }
-                        }
-                        .onKeyPress(.downArrow) {
-                            moveSelection(1)
-                            return .handled
-                        }
-                        .onKeyPress(.upArrow) {
-                            moveSelection(-1)
-                            return .handled
-                        }
-                }
-            }
-            Divider()
+            SettingsHeader(
+                model: model, filtering: !editing, back: model.back,
+                move: moveSelection, submit: { _ in openSelection() })
             if editing {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 22) {
                         if selection == "general" {
                             general
                         } else if let index = commandIndex {
@@ -116,63 +73,63 @@ struct WMPreferencesView: View {
                         } else if let index = sceneIndex {
                             sceneEditor(index)
                         }
-                    }.padding(24).frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
-                }
+                    }.padding(.horizontal, 28).padding(.vertical, 8).frame(
+                        maxWidth: .infinity, alignment: .leading)
+                }.scrollIndicators(.hidden)
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(spacing: 2) {
+                        LazyVStack(spacing: 1) {
                             ForEach(entries, id: \.id) { item in
-                                HStack(spacing: 10) {
-                                    Button {
-                                        selection = item.id
-                                        editing = true
-                                        searchFocused = false
-                                    } label: {
-                                        HStack(spacing: 14) {
-                                            Image(systemName: item.symbol).font(
-                                                SwitcharooTypography.ui(size: 17, weight: .light)
-                                            ).frame(width: 24)
-                                            Text(item.name).font(SwitcharooTypography.ui(size: 14))
-                                            Spacer()
-                                        }.contentShape(Rectangle())
-                                    }.buttonStyle(LauncherHoverStyle())
-                                    if item.id != "general" {
-                                        WMShortcutRecorder(shortcut: shortcutBinding(item.id)).frame(
-                                            width: 170, height: 28)
-                                    }
-                                }.foregroundStyle(.primary).padding(.horizontal, 14).frame(height: 40)
-                                    .background(
-                                        selection == item.id ? Color.primary.opacity(0.075) : .clear,
-                                        in: RoundedRectangle(cornerRadius: 10)
-                                    ).id(item.id)
+                                Button {
+                                    selection = item.id
+                                    openSelection()
+                                } label: {
+                                    HStack(spacing: 13) {
+                                        placementIcon(item.id, fallback: item.symbol)
+                                        Text(item.name).lineLimit(1)
+                                        Spacer()
+                                        if let shortcut = item.shortcut {
+                                            Text(WMRecorderButton.label(shortcut)).font(.system(size: 14))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(
+                                            .secondary)
+                                    }.frame(height: 40).padding(.horizontal, 14)
+                                        .background(
+                                            .primary.opacity(selection == item.id ? 0.065 : 0),
+                                            in: RoundedRectangle(cornerRadius: 11)
+                                        )
+                                        .contentShape(Rectangle())
+                                }.buttonStyle(.plain).id(item.id)
+                                    .onHover { if $0 { selection = item.id } }
                             }
-                            if entries.isEmpty { Text("No results").foregroundStyle(.secondary).padding(32) }
-                        }.padding(10)
-                    }.onChange(of: selection) { _, id in proxy.scrollTo(id, anchor: .center) }
+                            if entries.isEmpty {
+                                Text("No matching settings").foregroundStyle(.secondary).padding()
+                            }
+                        }.padding(.horizontal, 14).padding(.bottom, 8)
+                    }.scrollIndicators(.hidden)
+                        .onAppear { proxy.scrollTo(selection) }
+                        .onChange(of: selection) { _, id in proxy.scrollTo(id) }
                 }
             }
-            Divider()
-            HStack(spacing: 14) {
-                if !message.isEmpty { Text(message).lineLimit(1).foregroundStyle(ToolStyle.secondary(scheme)) }
-                Spacer(minLength: 0)
+            if !message.isEmpty { Text(message).font(.callout).foregroundStyle(.secondary).lineLimit(2) }
+            HStack(spacing: 18) {
+                Text("esc   Back")
+                Spacer()
                 if changed {
                     Button("Revert") {
+                        editing = false
                         draft = manager.configuration
+                        selection = entries.first?.id ?? ""
                         message = ""
-                    }.buttonStyle(LauncherHoverStyle())
-                    Button("Save  ⌘S") { save() }.buttonStyle(LauncherHoverStyle()).keyboardShortcut(
-                        "s", modifiers: .command)
+                    }
+                    Button("Save   ⌘ S") { save() }.keyboardShortcut("s")
                 } else if !editing {
-                    Button("Edit  ↩") {
-                        if !entries.isEmpty {
-                            editing = true
-                            searchFocused = false
-                        }
-                    }.buttonStyle(LauncherHoverStyle())
+                    Text("↑ ↓   Move")
+                    Text("↩   Edit")
                 }
-                Divider().frame(height: 16)
-                Menu("Actions") {
+                Menu {
                     Button("New command") {
                         let command = WMCommand(id: UUID().uuidString, name: "Custom placement")
                         draft.commands.append(command)
@@ -184,43 +141,43 @@ struct WMPreferencesView: View {
                         selection = "general"
                         editing = true
                     }
-                    Divider()
-                    Button("Import…") {
-                        importSettings()
-                        editing = true
-                    }
+                    Button("Import…") { importSettings() }
                     Button("Export…") { exportSettings() }
-                }.menuStyle(.borderlessButton).fixedSize()
-            }.font(SwitcharooTypography.ui(size: 12)).padding(.horizontal, 20).frame(height: 44)
-        }.font(SwitcharooTypography.ui(size: 13)).tint(ToolStyle.accent(scheme)).frame(
-            minWidth: embedded ? 0 : 680, minHeight: embedded ? 0 : 540
-        ).background(ToolStyle.background(scheme))
-            .onAppear { searchFocused = true }
-            .onChange(of: search) { _, _ in
-                if !entries.contains(where: { $0.id == selection }) { selection = entries.first?.id ?? "" }
-            }
-            .onExitCommand {
-                if editing {
-                    editing = false
-                    searchFocused = true
-                } else {
-                    onBack?()
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 26, height: 24)
                 }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Window actions")
+            }.font(.system(size: 12)).buttonStyle(.plain).foregroundStyle(.secondary)
+                .padding(.horizontal, 30).frame(height: 42)
+        }.font(.system(size: 15)).tint(ToolStyle.accent(scheme))
+            .onChange(of: search) { _, _ in selection = entries.first?.id ?? "" }
+            .onChange(of: manager.configuration) { old, value in
+                if draft == old { draft = value }
             }
+            .onExitCommand(perform: model.back)
     }
-    private func shortcutBinding(_ id: String) -> Binding<WMShortcut?> {
-        Binding(
-            get: {
-                if let command = draft.commands.first(where: { $0.id == id }) { return command.shortcut }
-                return draft.scenes.first(where: { "scene:" + $0.id.uuidString == id })?.shortcut
-            },
-            set: { value in
-                if let index = draft.commands.firstIndex(where: { $0.id == id }) {
-                    draft.commands[index].shortcut = value
-                } else if let index = draft.scenes.firstIndex(where: { "scene:" + $0.id.uuidString == id }) {
-                    draft.scenes[index].shortcut = value
-                }
-            })
+
+    @ViewBuilder private func placementIcon(_ id: String, fallback: String) -> some View {
+        if let command = draft.commands.first(where: { $0.id == id }), command.operation == .placement {
+            Canvas { context, size in
+                let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+                let r = WMGeometry.placement(
+                    command.placement, current: CGRect(x: 200, y: 150, width: 720, height: 450),
+                    screen: screen, outer: 0, inner: 0)
+                let desktop = CGRect(x: 1, y: 3, width: 20, height: 15)
+                let path = Path(roundedRect: desktop, cornerRadius: 3)
+                context.stroke(path, with: .foreground, lineWidth: 1.3)
+                context.clip(to: path)
+                let tile = CGRect(
+                    x: 1 + 20 * r.minX / screen.width, y: 3 + 15 * r.minY / screen.height,
+                    width: 20 * r.width / screen.width, height: 15 * r.height / screen.height)
+                context.fill(
+                    Path(roundedRect: tile.insetBy(dx: 1.6, dy: 1.6), cornerRadius: 1.5), with: .foreground)
+            }.frame(width: 22, height: 21).foregroundStyle(.secondary)
+        } else {
+            Image(systemName: fallback).font(.system(size: 16)).frame(width: 22).foregroundStyle(.secondary)
+        }
     }
     private func moveSelection(_ offset: Int) {
         guard !entries.isEmpty else { return }
@@ -241,16 +198,14 @@ struct WMPreferencesView: View {
                         Toggle("Enabled", isOn: binding.enabled).toggleStyle(PanelToggle())
                     }
                     HStack {
-                        TextField("Search alias", text: binding.alias).textFieldStyle(PanelField())
+                        TextField("Filter alias", text: binding.alias).textFieldStyle(PanelField())
                         WMShortcutRecorder(shortcut: binding.shortcut).frame(width: 140, height: 32)
                     }
                 }
             }
             if draft.commands[index].operation == .placement {
-                Divider()
                 WMPlacementEditor(placement: binding.placement)
             }
-            Divider()
             HStack {
                 Button("Try placement") { manager.execute(command: draft.commands[index]) }.help(
                     "Apply to the last active app window")
@@ -301,7 +256,6 @@ struct WMPreferencesView: View {
             }.font(SwitcharooTypography.ui(size: 12))
             Toggle("Cycle halves: ½ → ⅔ → ⅓", isOn: $state.draft.cycleHalves)
             Toggle("Repeat half to move displays", isOn: $state.draft.repeatedHalfMovesDisplay)
-            Divider()
             HStack {
                 Text("Shortcut status").font(SwitcharooTypography.ui(size: 14, weight: .medium))
                 Spacer()
@@ -317,7 +271,6 @@ struct WMPreferencesView: View {
                     Text($0).font(SwitcharooTypography.ui(size: 11)).foregroundStyle(.secondary)
                 }
             }
-            Divider()
             HStack {
                 Button("Export…") { exportSettings() }
                 Button("Import…") { importSettings() }
@@ -345,7 +298,6 @@ struct WMPreferencesView: View {
                         ).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
-                Divider()
             }
             HStack {
                 Button("Restore layout") { manager.restore(draft.scenes[index]) }
@@ -363,6 +315,7 @@ struct WMPreferencesView: View {
     private func save() {
         do {
             try manager.save(draft)
+            draft = manager.configuration
             message = manager.issues.isEmpty ? "Settings saved" : "Saved · Shortcut conflicts"
             error = false
         } catch {
@@ -411,6 +364,7 @@ struct WMPreferencesView: View {
                 }
                 draft = try JSONDecoder().decode(WMConfiguration.self, from: data).validated()
                 selection = "general"
+                editing = true
                 message = "Imported · Unsaved"
                 error = false
             } catch {
@@ -649,35 +603,21 @@ final class WMRecorderButton: NSButton {
 }
 final class WMPreferencesController {
     static let shared = WMPreferencesController()
-    private var window: NSWindow?
-    func show(fullscreen: Bool = false) {
-        if let app = NSApp.delegate as? App, app.panel?.isVisible == true { app.dismissPanel() }
-        if window == nil {
-            let w = NSWindow(
-                contentRect: .init(x: 0, y: 0, width: 760, height: 650),
-                styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-            w.title = "Window management"
-            w.isReleasedWhenClosed = false
-            w.minSize = .init(width: 680, height: 540)
-            w.contentView = NSHostingView(rootView: WMPreferencesView(manager: .shared))
-            w.center()
-            window = w
-        }
-        window?.deminiaturize(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        window?.makeKeyAndOrderFront(nil)
-        if fullscreen, let window, !window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
-    }
     func snapshot(to url: URL, dark: Bool) {
-        show()
-        window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let view = self?.window?.contentView,
-                let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)
-            else { return }
+        let model = LauncherModel()
+        model.navigate(.settings)
+        model.openSection("Window Management")
+        let view = NSHostingView(rootView: WMPreferencesView(manager: .shared, model: model))
+        let panel = NSPanel(
+            contentRect: .init(x: 0, y: 0, width: 600, height: model.settingsHeight),
+            styleMask: .borderless, backing: .buffered, defer: false)
+        panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        panel.contentView = view
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            view.layoutSubtreeIfNeeded()
+            guard !panel.isVisible, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
             view.cacheDisplay(in: view.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: url)
-            self?.window?.appearance = nil
         }
     }
 }

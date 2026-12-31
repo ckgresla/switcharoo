@@ -116,6 +116,19 @@ let popover = Point(x: 465, y: 345)
 func scene(old: String? = nil, origin: Point = center, progress: Double = 1) {
     shade(lerp(0.934, 0.085, dark)).setFill()
     CGRect(x: 0, y: 0, width: 900, height: 750).fill()
+    if name.hasPrefix("layout") || name.hasPrefix("grip-") {
+        let grid = NSBezierPath()
+        grid.lineWidth = 1
+        grid.setLineDash([5, 6], count: 2, phase: 0)
+        for f in [1.0 / 3.0, 0.5, 2.0 / 3.0] {
+            grid.move(to: Point(x: 900*f, y: 74))
+            grid.line(to: Point(x: 900*f, y: 750))
+            grid.move(to: Point(x: 0, y: 74+676*f))
+            grid.line(to: Point(x: 900, y: 74+676*f))
+        }
+        shade(0, 0.13).setStroke()
+        grid.stroke()
+    }
     if let clock { panel("clock", clock) }
     if let old, progress < 1 {
         let a = box(old, origin), b = box(name, pos)
@@ -166,6 +179,7 @@ func animate(_ frames: Int, _ draw: (Double) -> Void) {
 }
 func show(_ key: String, _ caption: String, _ duration: Double, at point: Point = center,
           night: Bool = false, frames: Int = 7) {
+    print(key, Double(frameNumber) / Double(fps))
     let old = name, origin = pos, before = dark
     name = key
     pos = point
@@ -197,6 +211,8 @@ for _ in 0..<2 {
     caret = false
     hold(0.33)
 }
+show("full", "Full   ·   Browse apps and tools", 1.4)
+show("launcher", "Search for an app", 1.1)
 show("now", "Time at a glance", 1.7, frames: 4)
 show("web", "Open a link   ·   ↩", 1.35, frames: 4)
 show("calculator", "Convert a transfer rate", 1.6)
@@ -206,13 +222,14 @@ let header = box(name, pos)
 move(.init(x: header.maxX - 41, y: header.maxY - 34))
 show("settings-filter-open", "Filter settings   ·   ⌘ F", 0.8, frames: 6)
 show("settings", "Settings", 0.3, frames: 5)
-label = "Animations   ·   ←   →"
-for style in ["glide", "haze", "instant", "fade", "smooth"] {
-    name = "motion-" + style
-    hold(0.54)
-}
+click(111, 128)
+show("animations", "Preview an animation on hover", 1.45)
+show("windows", "Settings   ·   Window Management", 1.65)
+click(111, 87)
+show("editor", "Edit a placement and shortcut", 1.35)
+show("settings", "Settings   ·   General", 0.6)
 label = "Drag to shape the panel"
-move(Point(x: 590, y: 553))
+move(Point(x: 590, y: 552))
 down = true
 animate(39) { t in
     let r = Int(lerp(25,9,t).rounded())
@@ -225,11 +242,11 @@ hold(0.6)
 click(100, 306)
 show("layout-flat", "Layout   ·   Drag the bar to place it", 0.64)
 let placed = Point(x: 365, y: 540)
-move(Point(x: 186, y: 410))
+move(Point(x: 184, y: 408))
 down = true
 animate(30) { t in
     pos = mix(center, placed, t)
-    cursor = Point(x: pos.x-264, y: pos.y+2)
+    cursor = Point(x: pos.x-266, y: pos.y)
     scene()
 }
 down = false
@@ -282,8 +299,9 @@ show("edited", "Edit the prompt", 1.1, frames: 3)
 click(535, 34)
 show("saved", "Save changes   ·   ⌘ S", 1, frames: 3)
 show("recording", "Dictate from any app   ·   Hold ⌥ Space", 1.65)
-show("live-0", "Live text   ·   Settings  ›  Voice", 1.05)
-show("live-1", "Live text   ·   Settings  ›  Voice", 1.32, frames: 3)
+click(147, 36)
+show("live-0", "Click the waveform for live text", 1.05)
+show("live-1", "Click the text to return to the waveform", 1.32, frames: 3)
 show("voice", "Voice Transcription", 1.45)
 show("transcript", "Review before inserting", 1.25)
 click(558, 34)
@@ -297,9 +315,9 @@ name = "tick"
 click(56, 115)
 show("paused", "Pause one timer", 1.12, night: true, frames: 3)
 click(559, 34)
-show("new-timer", "New timer   ·   ⌘ N", 0.95, night: true)
-show("duration", "Type a duration   ·   15 min", 1.3, night: true, frames: 3)
-click(554, 95)
+show("new-timer", "Name a timer and type a duration", 1.85, night: true)
+show("duration", "Or choose a local time   ·   At 7:30 pm", 1.7, night: true, frames: 3)
+click(552, 114)
 show("started", "Start timer   ·   ↩", 1.85, night: true)
 show("settings-dark", "Settings   ·   ⌘ ,", 1.35, night: true)
 show("rounded-dark", "Back to the launcher   ·   esc", 1.38, night: true)

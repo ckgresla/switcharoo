@@ -4,23 +4,19 @@ import SwiftUI
 struct LayoutEditor: View {
     @ObservedObject var model: LauncherModel
     @ObservedObject private var workspace = Workspace.shared
+    @State private var dragHover = false
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         HStack(spacing: 16) {
             HStack(spacing: 15) {
-                Canvas { context, _ in
-                    for col in 0...1 {
-                        for row in 0...2 {
-                            context.fill(
-                                Path(ellipseIn: CGRect(x: 3 + col * 7, y: 2 + row * 7, width: 3, height: 3)),
-                                with: .foreground)
-                        }
-                    }
-                }.frame(width: 18, height: 20).foregroundStyle(.secondary)
+                Image(systemName: "circle.grid.2x2")
+                    .font(.system(size: 18)).foregroundStyle(.secondary)
+                    .frame(width: 32, height: 32)
+                    .background(.primary.opacity(dragHover ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 9))
                 Text(workspace.previewRadius == nil ? "Layout" : "\(Int(workspace.currentRadius)) pt")
                     .font(.system(size: 18, weight: .medium)).monospacedDigit()
                 Spacer()
-            }.frame(maxHeight: .infinity).overlay(LauncherDragArea()).help("Drag the bar to place it")
+            }.frame(maxHeight: .infinity).overlay(LauncherDragArea()).onHover { dragHover = $0 }.help("Drag the bar to place it")
             Button {
                 model.addingWidget.toggle()
             } label: {
@@ -35,7 +31,7 @@ struct LayoutEditor: View {
                     .padding(.horizontal, 17).frame(height: 35)
                     .background(ToolStyle.accent(scheme), in: Capsule()).contentShape(Capsule())
             }.buttonStyle(.plain).keyboardShortcut(.return, modifiers: [])
-        }.padding(.leading, 24).padding(.trailing, 46).frame(height: LauncherPlacement.barSize.height)
+        }.padding(.leading, 18).padding(.trailing, 46).frame(height: LauncherPlacement.barSize.height)
             .overlay(alignment: .bottomTrailing) {
                 RadiusTrack(grip: true).padding(.trailing, 9).padding(.bottom, 9)
             }
@@ -53,13 +49,13 @@ struct WidgetComposer: View {
     let close: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 6) {
+            HStack(spacing: 1) {
                 ForEach(WidgetKind.allCases, id: \.self) { item in
                     Button {
                         kind = item
                         label = ""
                     } label: {
-                        Text(item.rawValue.capitalized).frame(maxWidth: .infinity).frame(height: 32)
+                        Text(item.rawValue.capitalized).font(.system(size: 13)).fixedSize().frame(maxWidth: .infinity).frame(height: 32)
                             .background(.primary.opacity(item == kind ? 0.09 : 0), in: Capsule())
                     }.buttonStyle(.plain)
                 }
@@ -73,8 +69,8 @@ struct WidgetComposer: View {
                     }
                 }.labelsHidden().frame(maxWidth: .infinity)
             }
-            if kind != .date {
-                TextField(kind == .clock ? "Label (optional)" : "Short note", text: $label).textFieldStyle(
+            if kind == .clock {
+                TextField("Label (optional)", text: $label).textFieldStyle(
                     PanelField())
             }
             Toggle(isOn: $background) {
@@ -100,9 +96,7 @@ struct WidgetComposer: View {
                         close()
                     }
                 }.buttonStyle(ToolButton(prominent: true)).keyboardShortcut(.defaultAction)
-                    .disabled(
-                        label.count > 36
-                            || (kind == .text && label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                    .disabled(label.count > 36)
             }
         }.padding(20).frame(width: 316).toggleStyle(PanelToggle()).font(.system(size: 14))
     }

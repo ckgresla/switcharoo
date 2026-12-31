@@ -12,6 +12,7 @@ enum LauncherDiagnostics {
         CalculatorEngine.shared.prewarm()
         let model = LauncherModel()
         model.usage = LauncherUsage()
+        model.recentApps = []
         model.showingCommands = false
         let calculator = CalculatorModel()
         let panel = NSPanel(
@@ -69,8 +70,12 @@ enum LauncherDiagnostics {
             Workspace.shared.edit { $0.showTimers = true }
             await capture("active-timer", 72)
             Workspace.shared.edit { $0.showTimers = false }
+            model.showingCommands = true
+            model.selectedID = model.results(apps: ApplicationCatalog.shared.applications).first?.id ?? ""
+            await capture("full", 464)
+            model.showingCommands = false
             model.query = "Finder"
-            await capture("launcher", 180)
+            await capture("launcher", 184)
             model.query = "now"
             await capture("now", 72)
             await capture("now-dark", 72, dark: true)
@@ -92,6 +97,9 @@ enum LauncherDiagnostics {
             await capture("settings-filter-open", model.settingsHeight)
             model.filterPinned = false
             await capture("settings-dark", model.settingsHeight, dark: true)
+            model.openSection("Animations")
+            await capture("animations", model.settingsHeight)
+            model.openSection("General")
             for motion in PanelMotion.allCases {
                 Workspace.shared.edit { $0.motion = motion }
                 await capture("motion-" + motion.rawValue, model.settingsHeight)
@@ -145,10 +153,12 @@ enum LauncherDiagnostics {
                 width: 204, height: 78)
             model.settingsSection = "Shortcuts"
             await capture("shortcuts", model.settingsHeight)
-            model.navigate(.windowControls)
-            await capture("windows")
+            model.openSection("Window Management")
+            await capture("windows", model.settingsHeight)
+            await capture("windows-dark", model.settingsHeight, dark: true)
             WMPreferencesState.shared.editing = true
-            await capture("editor")
+            await capture("editor", model.settingsHeight)
+            WMPreferencesState.shared.editing = false
             model.navigate(.search)
             let note = """
                 # A quieter workspace
@@ -231,10 +241,11 @@ enum LauncherDiagnostics {
             await capture("timers-light", 394)
             await capture("timers", 394, dark: true)
             timers.creating = true
-            timers.draftName = "Read"
+            timers.draftName = "Reading"
+            timers.draftDuration = "In two hours and twenty minutes"
             await capture("new-timer-light", timers.panelHeight)
             await capture("new-timer", timers.panelHeight, dark: true)
-            timers.draftDuration = "15 min"
+            timers.draftDuration = "At 7:30 pm"
             await capture("duration", timers.panelHeight, dark: true)
             timers.creating = false
             timers.now = timers.now.addingTimeInterval(1)
@@ -243,7 +254,8 @@ enum LauncherDiagnostics {
                 timers.pause(first.id)
                 await capture("paused", 394, dark: true)
             }
-            precondition(timers.add(name: "Read", minutes: 15))
+            let seconds = TimerDuration.seconds(timers.draftDuration, now: timers.now)!
+            precondition(timers.add(name: timers.draftName, minutes: seconds / 60))
             await capture("started", 394, dark: true)
             model.settingsSection = "General"
             model.navigate(.settings)

@@ -69,20 +69,53 @@ struct CountdownCollection: Codable, Equatable {
 }
 
 enum TimerDuration {
-    // An unqualified number is minutes. Also accept m:ss and h:mm:ss.
-    static func seconds(_ input: String) -> TimeInterval? {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count <= 48 else { return nil }
+    private static let words: [String: Int] = {
+        let small = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(separator: " ")
+        var values = Dictionary(uniqueKeysWithValues: small.enumerated().map { (String($1), $0) })
+        for (index, word) in "twenty thirty forty fifty sixty seventy eighty ninety".split(separator: " ").enumerated() {
+            let base = (index + 2) * 10
+            values[String(word)] = base
+            for n in 1...9 {
+                values["\(word) \(small[n])"] = base + n
+                values["\(word)-\(small[n])"] = base + n
+            }
+        }
+        values["a"] = 1
+        values["an"] = 1
+        return values
+    }()
+
+    // Bare m:ss stays a duration. "at" / "until" or a meridiem selects wall time.
+    static func seconds(_ input: String, now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> TimeInterval? {
+        guard input.utf8.count <= 160 else { return nil }
+        var trimmed = input.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            .replacingOccurrences(of: "a.m.", with: "am").replacingOccurrences(of: "p.m.", with: "pm")
+        if trimmed.hasPrefix("at ") || trimmed.hasPrefix("until ") || trimmed.hasSuffix("am")
+            || trimmed.hasSuffix("pm") || trimmed == "noon" || trimmed == "midnight" {
+            return wallTime(trimmed, now: now, calendar: calendar)
+        }
+        if trimmed.hasPrefix("in ") || trimmed.hasPrefix("for ") {
+            trimmed = String(trimmed.drop(while: { $0 != " " }).dropFirst())
+        }
         if trimmed.contains(where: \.isLetter) {
-            var scanner = trimmed.lowercased()[...]
-            var last = 86401, total = 0
-            while !scanner.isEmpty {
-                let digits = scanner.prefix(while: \.isNumber)
-                guard let value = Int(digits), value <= 86400 else { return nil }
-                scanner = scanner.dropFirst(digits.count).drop(while: \.isWhitespace)
-                let unit = scanner.prefix(while: \.isLetter)
+            let tokens = trimmed.replacingOccurrences(of: #"([0-9])([a-z])"#, with: "$1 $2", options: .regularExpression)
+                .replacingOccurrences(of: #"([a-z])([0-9])"#, with: "$1 $2", options: .regularExpression)
+                .split(separator: " ").map(String.init)
+            var i = 0, last = 86401, total = 0
+            while i < tokens.count {
+                if i > 0 && tokens[i] == "and" { i += 1 }
+                guard i + 1 < tokens.count else { return nil }
+                let value: Int
+                if let combined = words[tokens[i] + " " + tokens[i+1]] {
+                    value = combined
+                    i += 1
+                } else if tokens[i].allSatisfy(\.isNumber), let n = Int(tokens[i]), n <= 86400 {
+                    value = n
+                } else if let n = words[tokens[i]] { value = n } else { return nil }
+                i += 1
+                guard i < tokens.count else { return nil }
                 let scale: Int
-                switch unit {
+                switch tokens[i] {
                 case "h", "hr", "hrs", "hour", "hours": scale = 3600
                 case "m", "min", "mins", "minute", "minutes": scale = 60
                 case "s", "sec", "secs", "second", "seconds": scale = 1
@@ -91,7 +124,7 @@ enum TimerDuration {
                 guard scale < last else { return nil }
                 last = scale
                 total += value * scale
-                scanner = scanner.dropFirst(unit.count).drop(while: \.isWhitespace)
+                i += 1
             }
             return (1...86400).contains(total) ? Double(total) : nil
         }
@@ -104,6 +137,36 @@ enum TimerDuration {
         guard fields.count == parts.count, fields.dropFirst().allSatisfy({ $0 < 60 }) else { return nil }
         let total = fields.count == 1 ? fields[0] * 60 : fields.reduce(0) { $0 * 60 + $1 }
         return (1...86400).contains(total) ? Double(total) : nil
+    }
+    private static func wallTime(_ input: String, now: Date, calendar: Calendar) -> TimeInterval? {
+        var text = input
+        if text.hasPrefix("until ") { text.removeFirst(6) }
+        if text.hasPrefix("at ") { text.removeFirst(3) }
+        if text == "noon" { text = "12pm" }
+        if text == "midnight" { text = "12am" }
+        let pm = text.hasSuffix("pm")
+        let meridiem = pm || text.hasSuffix("am")
+        if meridiem { text = String(text.dropLast(2)).trimmingCharacters(in: .whitespaces) }
+        let parts = text.split(separator: ":", omittingEmptySubsequences: false)
+        guard (1...2).contains(parts.count), let digits = parts.first else { return nil }
+        let numeric = digits.count <= 2 && digits.allSatisfy(\.isNumber) ? Int(digits) : nil
+        guard var hour = numeric ?? words[String(digits)], (0...23).contains(hour) else { return nil }
+        var minute = 0
+        if parts.count == 2 {
+            guard parts[1].count == 2, parts[1].allSatisfy(\.isNumber),
+                  let n = Int(parts[1]), n < 60 else { return nil }
+            minute = n
+        }
+        if meridiem {
+            guard (1...12).contains(hour) else { return nil }
+            hour = hour % 12 + (pm ? 12 : 0)
+        }
+        // Strict matching skips nonexistent wall times. Consider both folds in autumn.
+        let components = DateComponents(hour: hour, minute: minute, second: 0)
+        return [Calendar.RepeatedTimePolicy.first, .last].compactMap { policy in
+            calendar.nextDate(after: now, matching: components, matchingPolicy: .strict,
+                              repeatedTimePolicy: policy)?.timeIntervalSince(now)
+        }.filter { (1...86400).contains($0) }.min()
     }
     static func display(_ seconds: TimeInterval) -> String {
         let n = Int(ceil(max(0, seconds)))

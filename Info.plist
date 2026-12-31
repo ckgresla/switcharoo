@@ -14,7 +14,6 @@
   <key>LSMinimumSystemVersion</key>       <string>14.0</string>
   <key>NSMicrophoneUsageDescription</key><string>Record speech for on-device transcription when you start dictation.</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>Switcharoo shows your schedule and meeting links from your macOS calendars.</string>
-  <key>NSAppleEventsUsageDescription</key><string>Switcharoo uses System Events to toggle macOS light and dark appearance when you run the command.</string>
   <key>NSHighResolutionCapable</key>      <true/>
   <key>CFBundleURLTypes</key>
   <array>

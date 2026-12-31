@@ -32,7 +32,17 @@ final class VoiceSession {
     private var words = [String]()
     private var failed = false
     private var quietSamples = 0
-    private let preview: ((String) -> Void)?
+    private var preview: ((String) -> Void)?
+    private var previewGeneration = 0
+    func setPreview(_ handler: ((String) -> Void)?) {
+        lock.lock()
+        defer { lock.unlock() }
+        previewGeneration &+= 1
+        preview = handler
+        // Switching on during a pause can still recognize the recent speech.
+        previewSamples = pending.count / 2
+        speechSincePreview = !pending.isEmpty
+    }
     private var previewBusy = false
     private var previewSamples = 0
     private var speechSincePreview = false
@@ -66,15 +76,16 @@ final class VoiceSession {
             previewBusy = true
             previewSamples = 0
             speechSincePreview = false
+            let generation = previewGeneration
             let sample = Data(pending.suffix(6 * 32_000))
             queue.async {
                 self.lock.lock()
-                let skip = self.stopped
+                let skip = self.stopped || self.previewGeneration != generation
                 self.lock.unlock()
                 let interim = skip ? nil : try? self.decode(sample)
                 self.lock.lock()
                 self.previewBusy = false
-                let active = !self.stopped
+                let active = !self.stopped && self.previewGeneration == generation
                 self.lock.unlock()
                 if active, let interim, !interim.isEmpty { preview(interim) }
             }

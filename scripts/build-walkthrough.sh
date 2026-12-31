@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/toolchain.sh
 .build/switcharoo.app/Contents/MacOS/switcharoo --readme-preview
+swift -module-cache-path "$PWD/.build/module-cache" scripts/check-preview-fields.swift
 swiftc -swift-version 5 -O -module-cache-path "$PWD/.build/module-cache" scripts/render-demo.swift -o .build/render-demo
 movie=".build/walkthrough-$$.mp4"
 .build/render-demo "$movie"

@@ -15,6 +15,15 @@ final class ApplicationCatalog: ObservableObject {
     @Published private(set) var runningPaths = Set<String>()
     private var workspaceObservers: [NSObjectProtocol] = []
     init() {
+        if CommandLine.arguments.contains("--readme-preview") {
+            applications = ["Finder", "Notes", "Safari", "Mail", "Music", "Calendar"].map { name in
+                let url = name == "Finder" ? "/System/Library/CoreServices/Finder.app" :
+                    (name == "Safari" ? "/Applications/" : "/System/Applications/") + name + ".app"
+                return LaunchableApplication(name: name, url: URL(fileURLWithPath: url), bundleID: nil)
+            }
+            runningPaths = Set(applications.map(\.id))
+            return
+        }
         updateRunningPaths()
         for name in [
             NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
@@ -53,6 +62,7 @@ final class ApplicationCatalog: ObservableObject {
     private(set) var refreshedAt: Date?
     private var icons: [String: NSImage] = [:]
     func refresh(force: Bool = false) {
+        guard !CommandLine.arguments.contains("--readme-preview") else { return }
         guard !loading else {
             refreshPending = refreshPending || force
             return
@@ -108,7 +118,7 @@ final class ApplicationCatalog: ObservableObject {
     }
     func icon(_ app: LaunchableApplication) -> NSImage {
         if let cached = icons[app.id] { return cached }
-        let icon = MonochromeIcon.render(NSWorkspace.shared.icon(forFile: app.url.path))
+        let icon = NSWorkspace.shared.icon(forFile: app.url.path)
         icons[app.id] = icon
         return icon
     }

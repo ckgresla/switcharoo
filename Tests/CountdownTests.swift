@@ -66,8 +66,26 @@ import Foundation
         assert(TimerDuration.seconds("0 s") == nil)
         assert(TimerDuration.seconds("3 minutes") == 180)
         assert(TimerDuration.seconds("3min20s") == 200)
+        let base = ISO8601DateFormatter().date(from: "2026-12-30T17:40:00Z")!
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let examples: [(String, Double?)] = [
+            ("two hours and 20 minutes", 8400), ("in two hours and twenty minutes", 8400),
+            ("an hour and thirty-five minutes", 5700), ("twenty one seconds", 21),
+            ("for 2h30m", 9000), ("at 6 pm", 1200), ("at 6:05 p.m.", 1500),
+            ("at 18:30", 3000), ("until midnight", 22800), ("7:00 am", 48000),
+            ("at noon", 66000), ("at seven pm", 4800), ("at 18:75", nil),
+            ("at 15 pm", nil), ("1h and", nil), ("in", nil), ("two three hours", nil),
+            ("at 5:40 pm", 86400), ("at 12 am", 22800), ("at 12 pm", 66000)
+        ]
+        for (input, expected) in examples {
+            let value = TimerDuration.seconds(input, now: base, calendar: calendar)
+            precondition(value == expected, "\(input) → \(String(describing: value))")
+        }
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        precondition(TimerDuration.seconds("at 1 pm", now: base, calendar: calendar) == 1200)
         print(
-            "Countdown: 42 checks passed (independent named timers, pause/resume, persistence, expiration, deletion, duration bounds)."
+            "Countdown: 63 checks passed (independent named timers, pause/resume, persistence, expiration, deletion, duration bounds)."
         )
     }
 }

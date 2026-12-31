@@ -179,7 +179,13 @@ extension LauncherController {
             self.show(preview: true)
             checks["Cmd-comma in main opens app settings"] =
                 self.panel.map(settingsKey) == true && self.model.route == .settings
-            self.model.navigate(.windowControls)
+            self.model.openSection("Menu bar")
+            self.model.settingsFilter = "placement"
+            self.toggle()
+            self.toggle()
+            checks["hotkey retains settings route and filter"] = self.model.route == .settings
+                && self.model.settingsSection == "Menu bar" && self.model.settingsFilter == "placement"
+            self.model.openSection("Window Management")
             self.model.back()
             checks["window management is a settings subpage"] = self.model.route == .settings
             app.show(startReversed: false)
@@ -323,7 +329,7 @@ extension LauncherController {
             self.model.showingCommands = true
             self.resize()
             let items = self.model.results(
-                apps: ApplicationCatalog.shared.applications, config: WindowManager.shared.configuration)
+                apps: ApplicationCatalog.shared.applications)
             if let item = items.first(where: {
                 if case .application = $0.action { return true }
                 return false
@@ -389,7 +395,7 @@ extension LauncherController {
             launcher.model.query = "finder"
             try? await Task.sleep(nanoseconds: 150_000_000)
             let matches = launcher.model.results(
-                apps: ApplicationCatalog.shared.applications, config: WindowManager.shared.configuration)
+                apps: ApplicationCatalog.shared.applications)
             let finder = matches.contains {
                 if case .application(let app) = $0.action { return app.bundleID == "com.apple.finder" }
                 return false

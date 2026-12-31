@@ -103,12 +103,9 @@ private actor Transport {
         let defaults = UserDefaults(suiteName:suite)!
         defer { defaults.removePersistentDomain(forName:suite) }
         let preferences = LauncherPreferences(defaults:defaults)
-        check(!preferences.commandsOpen,"first launch compact")
-        preferences.commandsOpen = true; preferences.usage = usage
+        preferences.usage = usage
         let reopened = LauncherPreferences(defaults:UserDefaults(suiteName:suite)!)
-        check(reopened.commandsOpen && reopened.usage == usage,"reopening restores open state and pins")
-        reopened.commandsOpen = false
-        check(!preferences.commandsOpen,"closing persists compact preference")
+        check(reopened.usage == usage,"reopening restores pins")
         let model = await MainActor.run { RateConversionModel(provider: { q,_ in
             if q.source == "USD" { try? await Task.sleep(nanoseconds:150_000_000) }
             return .init(quote:.init(source:q.source,target:q.target,rate:2,quotedAt:instant,fetchedAt:instant,provider:"Fixture"),stale:false)

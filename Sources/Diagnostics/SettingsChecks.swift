@@ -10,7 +10,8 @@ extension App {
         let panel = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 600, height: model.settingsHeight), styleMask: .borderless, backing: .buffered,
             defer: false)
-        let host = NSHostingView(rootView: SwitcharooSettingsView(model: model))
+        let host = NSHostingView(rootView: LauncherView(model: model, catalog: .shared, manager: .shared,
+                                                        calculator: CalculatorModel(), preview: true))
         panel.contentView = host
         func search(_ view: NSView) -> SearchField? {
             if let field = view as? SearchField, field.identifier?.rawValue == "settings-filter" { return field }
@@ -79,6 +80,33 @@ extension App {
             await settle()
         }
         precondition(model.route == .search && model.query == "unfinished")
+        model.navigate(.settings)
+        await settle()
+        type("window management")
+        await settle()
+        command(#selector(NSResponder.insertNewline(_:)))
+        await settle()
+        precondition(model.settingsSection == "Window Management" && model.route == .settings)
+        type("right half")
+        await settle()
+        command(#selector(NSResponder.insertNewline(_:)))
+        await settle()
+        let windows = WMPreferencesState.shared
+        model.hide(suspend: true)
+        await settle()
+        precondition(model.suspended)
+        model.open(model.route, resume: model.suspended)
+        await settle()
+        precondition(!model.suspended && model.settingsSection == "Window Management" && model.settingsFilter == "right half")
+        precondition(windows.editing && windows.draft.commands.first(where: { $0.id == windows.selection })?.name == "Right Half")
+        model.back()
+        await settle()
+        precondition(!windows.editing && model.settingsFilter == "right half")
+        model.back()
+        model.back()
+        await settle()
+        precondition(model.settingsSection == "General" && model.query == "unfinished")
+        print("Window Management native filter, editor, suspend/resume and back navigation passed")
         print("Offscreen native Settings passed (filter, arrow, Return, toggles, Esc, retained query)")
     }
 }

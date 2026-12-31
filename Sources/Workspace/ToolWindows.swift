@@ -127,37 +127,3 @@ enum SwitcharooAppearance: String, CaseIterable {
         apply()
     }
 }
-enum SystemAppearance {
-    private static var running = false
-    // This only changes the current system dark-mode value. It does not write
-    // Switcharoo's preference or macOS's automatic/scheduled appearance setting.
-    static let toggleScript =
-        "tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode"
-    static func toggle(completion: @escaping (String?) -> Void) {
-        guard !running else { return }
-        running = true
-        DispatchQueue.global(qos: .userInitiated).async {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            process.arguments = ["-e", toggleScript]
-            let errors = Pipe()
-            process.standardError = errors
-            process.standardOutput = FileHandle.nullDevice
-            var failure: String?
-            do {
-                try process.run()
-                let data = errors.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                if process.terminationStatus != 0 {
-                    failure =
-                        String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-                        ?? "Could not change system appearance."
-                }
-            } catch { failure = error.localizedDescription }
-            DispatchQueue.main.async {
-                running = false
-                completion(failure)
-            }
-        }
-    }
-}

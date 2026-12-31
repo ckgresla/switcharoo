@@ -127,14 +127,15 @@ final class LauncherController: NSObject, NSWindowDelegate {
         model.didChangeRoute = { [weak self] in
             if self?.model.route == .search { self?.barFrame = nil }
             self?.resize()
+            self?.syncGuides()
         }
         calculator.didChange = { [weak self] in self?.resize() }
-        catalogSubscription = Publishers.CombineLatest3(
-            ApplicationCatalog.shared.$applications, WindowManager.shared.$configuration,
+        catalogSubscription = Publishers.CombineLatest(
+            ApplicationCatalog.shared.$applications,
             ApplicationCatalog.shared.$runningPaths
         )
-        .receive(on: DispatchQueue.main).sink { [weak self] apps, config, _ in
-            self?.model.prepareResults(apps: apps, config: config)
+        .receive(on: DispatchQueue.main).sink { [weak self] apps, _ in
+            self?.model.prepareResults(apps: apps)
         }
     }
     func start() {
@@ -224,8 +225,16 @@ final class LauncherController: NSObject, NSWindowDelegate {
         model.showingPinPicker = false
         show(.settings)
     }
-    @objc func toggle() { if isVisible { dismiss(restoreFocus: true) } else { show() } }
-    func show(_ route: LauncherRoute = .search, preview: Bool = false) {
+    // Ordering out keeps the hosting view, its selection, scroll position and drafts alive.
+    // Explicit completion or Escape still ends the current task.
+    @objc func toggle() {
+        if isVisible {
+            dismiss(restoreFocus: true, suspend: true)
+        } else {
+            show(model.suspended ? model.route : .search, resume: model.suspended)
+        }
+    }
+    func show(_ route: LauncherRoute = .search, preview: Bool = false, resume: Bool = false) {
         let start = CACurrentMediaTime()
         let opening = !isVisible
         if opening {
@@ -252,7 +261,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         prepare(preview: preview)
         let afterPrepare = CACurrentMediaTime()
         ApplicationCatalog.shared.refresh()
-        model.navigate(route)
+        model.open(route, resume: resume)
         resize()
         let beforeOrder = CACurrentMediaTime()
         NSApp.activate(ignoringOtherApps: true)
@@ -262,6 +271,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
             fade(panel, to: 1)
         }
         panel?.makeKeyAndOrderFront(nil)
+        syncGuides()
         let afterOrder = CACurrentMediaTime()
         panel?.contentView?.layoutSubtreeIfNeeded()
         if route == .search { focusSearch() }
@@ -307,29 +317,40 @@ final class LauncherController: NSObject, NSWindowDelegate {
             self.panel = panel
         }
     }
-    func dismiss(restoreFocus: Bool = false) {
-        guard !closing else { return }
-        model.addingWidget = false
-        model.actionItem = nil
-        model.showingPinPicker = false
-        if model.route == .dictation { Dictation.shared.cancel(); Dictation.shared.compact = false }
-        if model.route == .reader || model.staged { model.clearDocument() }
-        if model.route.isLookup { model.route = .search }
+    func dismiss(restoreFocus: Bool = false, suspend: Bool = false) {
+        guard !closing, panel?.isVisible == true else { return }
+        model.hide(suspend: suspend)
         calculator.suspendClock()
         finishDrag()
         if restoreFocus { previousFocus.restore() }
         stopResizing()
         if let panel { fade(panel, to: 0) }
         if !demo { Desktop.shared.setLauncherVisible(false) }
-        if Workspace.shared.config.clearOnDismiss == true { model.clearSubmittedQuery() }
+        guides.hide()
     }
+    private var returningKey = false
     func windowDidResignKey(_ notification: Notification) {
-        // Menus, permission prompts and expanded windows can temporarily own
-        // focus inside this app. Only dismiss for an actual app switch.
+        // A nonactivating panel can retain keyboard focus without activating the
+        // whole app. Leave sheets, system prompts and other app-owned panels alone.
+        guard !returningKey else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.isVisible, !self.model.editingLayout, !NSApp.isActive else { return }
-            self.dismiss()
+            guard let self, self.isVisible, !self.demo, let panel = self.panel,
+                !panel.isKeyWindow, panel.attachedSheet == nil, NSApp.modalWindow == nil,
+                NSApp.keyWindow == nil, self.model.actionItem == nil, !self.model.addingWidget,
+                !self.model.showingPinPicker, self.model.route != .dictation,
+                NSWorkspace.shared.frontmostApplication?.activationPolicy == .regular else { return }
+            self.returningKey = true
+            panel.makeKey()
+            self.returningKey = false
         }
+    }
+    private func syncGuides() {
+        guard isVisible, !demo, model.editingLayout || dragging, let panel else {
+            guides.hide()
+            return
+        }
+        guides.show()
+        guides.update(frame: barFrame ?? composerFrame(in: panel.frame), screen: panel.screen)
     }
     func resize() {
         guard let panel, !dragging else { return }
@@ -343,7 +364,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         let count =
             hasResults && !showsCalculation && model.route == .search
             ? model.results(
-                apps: ApplicationCatalog.shared.applications, config: WindowManager.shared.configuration
+                apps: ApplicationCatalog.shared.applications
             ).count : 0
         let barSize = LauncherPlacement.barSize
         let preferred: CGFloat
@@ -417,7 +438,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
     }
     private func finishDrag() {
         dragOrigin = nil
-        guides.hide()
+        if !model.editingLayout { guides.hide() }
         dragEndTimer?.invalidate()
         dragEndTimer = nil
         if let dragEndMonitor { NSEvent.removeMonitor(dragEndMonitor) }
@@ -438,6 +459,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         settingFrame = false
         savePosition(snapped, screen: screen)
         resize()
+        syncGuides()
     }
     func savePosition(_ frame: CGRect, screen: NSScreen) {
         let saved = LauncherPosition(frame: frame, screen: screen.visibleFrame, displayID: Self.displayID(screen))

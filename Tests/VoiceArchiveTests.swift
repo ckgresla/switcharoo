@@ -91,7 +91,24 @@ import Foundation
         stopped.cancel()
         release.signal()
         precondition(draining.wait(timeout: .now()+2) == .success)
-        print("Live voice checks passed (rolling preview, cancellation, final-only history)")
+        let switched = DispatchSemaphore(value: 0)
+        let finished = DispatchSemaphore(value: 0)
+        let changing = VoiceSession { data in "\(data.count)" }
+        second.withUnsafeBufferPointer { changing.push($0.baseAddress!, count: $0.count) }
+        changing.setPreview { text in
+            precondition(text == "64000")
+            switched.signal()
+        }
+        second.withUnsafeBufferPointer { changing.push($0.baseAddress!, count: $0.count) }
+        precondition(switched.wait(timeout: .now()+2) == .success)
+        changing.setPreview(nil)
+        second.withUnsafeBufferPointer { changing.push($0.baseAddress!, count: $0.count) }
+        changing.finish(archive: nil) { output in
+            precondition(output.text == "96000")
+            finished.signal()
+        }
+        precondition(finished.wait(timeout: .now()+2) == .success)
+        print("Live voice checks passed (waveform to text and back, rolling preview, cancellation, final-only history)")
         let cancelled = VoiceSession { _ in fatalError("Decoded cancelled audio") }
         second.withUnsafeBufferPointer { cancelled.push($0.baseAddress!, count: $0.count) }
         cancelled.cancel()

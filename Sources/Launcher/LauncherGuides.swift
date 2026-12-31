@@ -1,9 +1,10 @@
 import AppKit
 
-/// Noninteractive overlays exist only for the duration of a user drag.
+/// The same guides support persistent layout editing and temporary bar dragging.
 final class LauncherGuides {
     private var panels: [NSPanel] = []
     func show() {
+        if !panels.isEmpty && panels.map(\.frame) == NSScreen.screens.map(\.visibleFrame) { return }
         hide()
         for screen in NSScreen.screens {
             let panel = NSPanel(

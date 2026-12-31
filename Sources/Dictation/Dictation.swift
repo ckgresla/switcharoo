@@ -146,6 +146,22 @@ final class Dictation: ObservableObject {
             }
         }
     }
+    func togglePreview() {
+        guard compact && phase == .recording else { return }
+        showsLiveText.toggle()
+        liveText = ""
+        microphone?.session.setPreview(showsLiveText ? previewHandler() : nil)
+        LauncherController.shared.resize()
+    }
+    private func previewHandler() -> (String) -> Void {
+        let token = revision
+        return { [weak self] line in
+            DispatchQueue.main.async {
+                guard let self, self.revision == token, self.phase == .recording, self.showsLiveText else { return }
+                self.liveText = line
+            }
+        }
+    }
     @Published var started = Date()
     private func reveal() { compact = false }
     private let worker = DispatchQueue(label: "switcharoo.dictation", qos: .userInitiated)
@@ -209,13 +225,7 @@ final class Dictation: ObservableObject {
                 do {
                     let vocabulary = try VoiceVocabulary.saved.packet()
                     let decoder = SpeechDecoder(model: model.id, vocabulary: vocabulary)
-                    let preview: (String) -> Void = { [weak owner = self] line in
-                        DispatchQueue.main.async {
-                            guard let owner, owner.revision == token, owner.phase == .recording else { return }
-                            owner.liveText = line
-                        }
-                    }
-                    let session = VoiceSession(preview: self.showsLiveText ? preview : nil, decode: decoder.decode)
+                    let session = VoiceSession(preview: self.showsLiveText ? self.previewHandler() : nil, decode: decoder.decode)
                     let mic = Microphone(session: session)
                     try mic.start()
                     self.microphone = mic

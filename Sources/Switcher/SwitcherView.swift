@@ -343,7 +343,7 @@ final class SwitcherView: NSView {
                     x: iconX,
                     y: y + (rowHeight - iconSize) / 2,
                     width: iconSize, height: iconSize)
-                MonochromeIcon.render(icon).draw(
+                icon.draw(
                     in: iconRect, from: .zero, operation: .sourceOver,
                     fraction: 1.0, respectFlipped: true, hints: nil)
             }

@@ -55,34 +55,6 @@ struct PanelToggle: ToggleStyle {
     }
 }
 
-/// Render each small app icon into a grayscale surface once, including its alpha.
-enum MonochromeIcon {
-    private static let cache: NSCache<NSImage, NSImage> = {
-        let cache = NSCache<NSImage, NSImage>()
-        cache.countLimit = 256
-        return cache
-    }()
-    static func render(_ source: NSImage) -> NSImage {
-        if let cached = cache.object(forKey: source) { return cached }
-        guard
-            let rep = NSBitmapImageRep(
-                bitmapDataPlanes: nil, pixelsWide: 48, pixelsHigh: 48,
-                bitsPerSample: 8, samplesPerPixel: 2, hasAlpha: true, isPlanar: false,
-                colorSpaceName: .deviceWhite,
-                bytesPerRow: 0, bitsPerPixel: 0), let context = NSGraphicsContext(bitmapImageRep: rep)
-        else { return source }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        source.draw(in: NSRect(x: 0, y: 0, width: 48, height: 48))
-        NSGraphicsContext.restoreGraphicsState()
-        let image = NSImage(size: CGSize(width: 24, height: 24))
-        rep.size = image.size
-        image.addRepresentation(rep)
-        cache.setObject(image, forKey: source)
-        return image
-    }
-}
-
 extension PanelMotion {
     static var current: Self {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

@@ -30,8 +30,7 @@ struct LauncherItemAction: Identifiable {
                         model.showingCommands = true
                         model.selectedID =
                             model.results(
-                                apps: ApplicationCatalog.shared.applications,
-                                config: WindowManager.shared.configuration
+                                apps: ApplicationCatalog.shared.applications
                             ).first?.id ?? ""
                         model.focusGeneration += 1
                         LauncherController.shared.resize()
@@ -43,15 +42,6 @@ struct LauncherItemAction: Identifiable {
                     id: "settings", title: "Switcharoo Settings", symbol: "gearshape", key: "", modifiers: [],
                     shortcut: WMRecorderButton.label(AppShortcuts.shared.configuration[.settings]),
                     run: { model.navigate(.settings) }),
-                .init(
-                    id: "appearance", title: "Toggle System Appearance", symbol: "circle.lefthalf.filled", key: "",
-                    modifiers: [], shortcut: "",
-                    run: {
-                        model.choose(
-                            .init(
-                                id: "system-appearance", title: "Toggle System Appearance", detail: "System",
-                                symbol: "circle.lefthalf.filled", action: .toggleSystemAppearance))
-                    }),
             ]
         }
         let title: String
@@ -59,9 +49,6 @@ struct LauncherItemAction: Identifiable {
         case .snippet: title = "Copy Snippet"
         case .openURL: title = "Open URL"
         case .application: title = "Open Application"
-        case .toggleSystemAppearance: title = "Toggle Appearance"
-        case .appearance: title = "Use Appearance"
-        case .command: title = "Run Command"
         case .route: title = "Open"
         }
         var actions: [Self] = [
@@ -106,12 +93,6 @@ struct LauncherItemAction: Identifiable {
                         NSPasteboard.general.setString(app.url.path, forType: .string)
                     }),
             ]
-        }
-        if case .command = item.action {
-            actions.append(
-                .init(
-                    id: "configure", title: "Configure Window Shortcuts", symbol: "slider.horizontal.3", key: "",
-                    modifiers: [], shortcut: "", run: { model.navigate(.windowControls) }))
         }
         if case .openURL(let url) = item.action {
             actions.append(
@@ -233,12 +214,11 @@ struct LauncherPinPicker: View {
     @Environment(\.colorScheme) private var scheme
     @ObservedObject var model: LauncherModel
     @ObservedObject var catalog: ApplicationCatalog
-    @ObservedObject var manager: WindowManager
     @State private var query = ""
     @State private var selected = ""
     @FocusState private var focused: Bool
     private var items: [LauncherResult] {
-        model.pinCandidates(apps: catalog.applications, config: manager.configuration).filter {
+        model.pinCandidates(apps: catalog.applications).filter {
             query.isEmpty || LauncherSearch.score(query, in: $0.title, keywords: $0.keywords) != nil
         }
     }

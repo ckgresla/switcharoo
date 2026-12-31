@@ -25,11 +25,33 @@ extension App {
         precondition(store.directory == nil)
         let app = LaunchableApplication(
             name: "Demo", url: URL(fileURLWithPath: "/Demo.app"), bundleID: "test.demo")
-        let config = WMConfiguration()
         func matches(_ query: String) -> [LauncherResult] {
             model.query = query
-            return model.results(apps: [app], config: config)
+            return model.results(apps: [app])
         }
+        precondition(!model.showingCommands)
+        model.showingCommands = true
+        precondition(!LauncherModel().showingCommands)
+        store.edit { $0.fullLauncher = true }
+        precondition(LauncherModel().showingCommands)
+        store.edit { $0.fullLauncher = false }
+        model.resetBrowsing()
+        precondition(!model.showingCommands)
+        let catalogIDs = Set(matches("").map(\.id))
+        precondition(catalogIDs == ["timers", "schedule", "dictation", "settings", "calculator", "snippets", "app:/Demo.app"])
+        precondition(matches("appearance").isEmpty && matches("left half").isEmpty)
+        precondition(!LauncherItemAction.actions(for: LauncherModel.barContext, model: model).contains { $0.id == "appearance" })
+        let json = """
+        {"SPBluetoothDataType":[{"device_connected":[{"Mouse":{"device_batteryLevelMain":"87%"}},
+        {"Buds":{"device_batteryLevelLeft":"35 %","device_batteryLevelRight":"0%","device_batteryLevelCase":"-1%"}}],
+        "device_not_connected":[{"Keyboard":{"device_batteryLevelMain":"81%"}}]}]}
+        """
+        let localBatteries = PowerLevel.local()
+        precondition(localBatteries.allSatisfy { (0...100).contains($0.percent) })
+        print("Local power sources read:", localBatteries.count)
+        let power = PowerLevel.connected(Data(json.utf8))
+        precondition(power.map(\.percent) == [87,35,0] && PowerLevel.connected(Data()).isEmpty)
+        print("Compact and Full defaults, search scope, and accessory power parsing passed")
         precondition(matches("Demo").first?.id == "app:/Demo.app")
         store.edit { $0.sources = [] }
         precondition(matches("Demo").isEmpty)
@@ -87,11 +109,14 @@ extension App {
         model.stage(note)
         precondition(model.query == "Findings" && model.intent(answer: true) == .document)
         precondition(model.searchHeight(calculator, count: 1) == 0)
-        let result = model.results(apps: [app], config: config)
+        let result = model.results(apps: [app])
         precondition(result.count == 1 && result.first?.id == "reader")
         precondition(model.calculatorQuery.isEmpty && model.query != note)
         model.choose(result[0])
         precondition(model.route == .reader && model.query.isEmpty && model.document == note)
+        model.hide(suspend: true)
+        model.open(model.route, resume: true)
+        precondition(model.route == .reader && model.document == note)
         let org = ReadingBlock.parse("#+TITLE: Notes\n* TODO Review\n- [X] A task\n#+begin_src swift\n* raw\n#+end_src")
         precondition(org.count == 4)
         guard case .heading(1) = org[0].kind, case .heading(2) = org[1].kind, case .code = org[3].kind

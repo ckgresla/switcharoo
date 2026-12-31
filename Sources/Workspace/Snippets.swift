@@ -155,7 +155,9 @@ struct SnippetPage: View {
     private var editor: some View {
         VStack(alignment: .leading, spacing: 16) {
             TextField("Untitled snippet", text: $model.draft.title).textFieldStyle(.plain)
-                .font(.system(size: 24, weight: .semibold)).focused($focus, equals: .title).onSubmit {
+                .font(.system(size: 24, weight: .semibold)).lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true).frame(height: 36).layoutPriority(1)
+                .accessibilityLabel("Snippet title").focused($focus, equals: .title).onSubmit {
                     focus = .body
                 }
             TextEditor(text: $model.draft.text).scrollContentBackground(.hidden)

@@ -6,10 +6,10 @@ private struct InputLevel: View {
     var preview = false
     @State private var levels = Array(repeating: 0.0, count: 28)
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1.0/24)) { tick in
+        TimelineView(.periodic(from: .now, by: 1.0 / 24)) { tick in
             HStack(spacing: 2.5) {
                 ForEach(levels.indices, id: \.self) { i in
-                    let level = preview ? abs(sin(Double(i)*0.32)*cos(Double(i)*1.73)) : levels[i]
+                    let level = preview ? abs(sin(Double(i) * 0.32) * cos(Double(i) * 1.73)) : levels[i]
                     Capsule().frame(width: 2.7, height: 3 + 26 * sqrt(level))
                 }
             }.frame(height: 34).onChange(of: tick.date) { _, _ in
@@ -32,17 +32,26 @@ struct CompactVoice: View {
                 LauncherController.shared.dismiss(restoreFocus: true)
             }
             if voice.phase == .recording || preview || (live && finalizing) {
-                if live {
-                    Text(line.isEmpty ? (finalizing ? "Transcribing…" : "Listening…") : line)
-                        .font(.system(size: 16)).lineSpacing(2).lineLimit(2).truncationMode(.head)
-                        .foregroundStyle(line.isEmpty ? Color.secondary : .primary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityLabel("Live text").accessibilityValue(line)
+                Button(action: voice.togglePreview) {
+                    Group {
+                        if live {
+                            Text(line.isEmpty ? (finalizing ? "Transcribing…" : "Listening…") : line)
+                                .font(.system(size: 16)).lineSpacing(2).lineLimit(2).truncationMode(.head)
+                                .foregroundStyle(line.isEmpty ? Color.secondary : .primary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityLabel("Live text").accessibilityValue(line)
+                        } else {
+                            InputLevel(voice: voice, preview: preview)
+                        }
+                    }.frame(height: 42).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(finalizing)
+                    .help(live ? "Show waveform" : "Show live text")
+                    .accessibilityLabel(live ? "Show waveform" : "Show live text")
+                if preview {
+                    Text("0:12").monospacedDigit()
                 } else {
-                    InputLevel(voice: voice, preview: preview)
+                    Text(voice.started, style: .timer).monospacedDigit().fixedSize()
                 }
-                if preview { Text("0:12").monospacedDigit() }
-                else { Text(voice.started, style: .timer).monospacedDigit().fixedSize() }
                 if finalizing {
                     ProgressView().controlSize(.small).frame(width: 34, height: 34)
                 } else {
@@ -52,9 +61,11 @@ struct CompactVoice: View {
                 }
             } else {
                 ProgressView().controlSize(.small)
-                Text(voice.phase == .decoding ? "Transcribing…" : "Preparing…").frame(width: 172, alignment: .leading)
+                Text(voice.phase == .decoding ? "Transcribing…" : "Preparing…").frame(
+                    width: 172, alignment: .leading)
             }
-        }.padding(.horizontal, live ? 16 : 0).font(.system(size: 14, weight: .medium)).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.padding(.horizontal, live ? 16 : 0).font(.system(size: 14, weight: .medium)).frame(
+            maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -72,8 +83,10 @@ struct DictationPage: View {
         } else {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    Button(action: launcher.back) { Image(systemName: "chevron.left").frame(width: 30, height: 32) }
-                        .buttonStyle(LauncherHoverStyle()).help("Back · Esc").accessibilityLabel("Back")
+                    Button(action: launcher.back) {
+                        Image(systemName: "chevron.left").frame(width: 30, height: 32)
+                    }
+                    .buttonStyle(LauncherHoverStyle()).help("Back · Esc").accessibilityLabel("Back")
                     Text("Voice Transcription").font(.system(size: 18, weight: .semibold))
                     if history.visible { Text("·  History").foregroundStyle(.secondary) }
                     LauncherDragArea().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -90,7 +103,8 @@ struct DictationPage: View {
                 if history.visible {
                     VoiceHistoryBody(history: history).transition(PanelMotion.current.transition)
                 } else {
-                    recording.padding(.horizontal, 28).padding(.bottom, 24).transition(PanelMotion.current.transition)
+                    recording.padding(.horizontal, 28).padding(.bottom, 24).transition(
+                        PanelMotion.current.transition)
                 }
             }.font(.system(size: 15)).animation(PanelMotion.current.animation, value: history.visible)
                 .onExitCommand(perform: launcher.back)
@@ -100,7 +114,8 @@ struct DictationPage: View {
         VStack(spacing: 16) {
             if !voice.transcript.isEmpty && voice.phase == .idle {
                 TextEditor(text: $voice.transcript).font(.system(size: 18)).lineSpacing(6)
-                    .scrollContentBackground(.hidden).padding(.horizontal, -5).accessibilityLabel("Current dictation")
+                    .scrollContentBackground(.hidden).padding(.horizontal, -5).accessibilityLabel(
+                        "Current dictation")
             } else {
                 Spacer(minLength: 0)
                 if voice.phase == .recording {
@@ -115,11 +130,14 @@ struct DictationPage: View {
                 } else if voice.model != nil {
                     Button(action: voice.begin) {
                         Image(systemName: "mic.fill").font(.system(size: 25)).frame(width: 62, height: 62)
-                            .foregroundStyle(ToolStyle.background(scheme)).background(ToolStyle.accent(scheme), in: Circle())
+                            .foregroundStyle(ToolStyle.background(scheme)).background(
+                                ToolStyle.accent(scheme), in: Circle())
                     }.buttonStyle(LauncherHoverStyle(radius: 31)).accessibilityLabel("Record")
                         .keyboardShortcut("d", modifiers: [.command, .shift])
                     Text("Click to record").font(.system(size: 17, weight: .medium))
-                } else if voice.issue.isEmpty { ProgressView().controlSize(.small) }
+                } else if voice.issue.isEmpty {
+                    ProgressView().controlSize(.small)
+                }
                 Spacer(minLength: 0)
             }
             if !voice.issue.isEmpty { Text(voice.issue).font(.system(size: 13)).textSelection(.enabled) }

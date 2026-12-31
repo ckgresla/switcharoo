@@ -2,7 +2,9 @@ import Combine
 import Foundation
 
 enum SearchSource: String, CaseIterable, Codable, Identifiable {
+    // Decode retired values in version-one files, but never offer them in search.
     case applications, windows, layouts, calculator, links, google, tools, snippets, appearance
+    static let allCases: [Self] = [.applications, .calculator, .links, .google, .tools, .snippets]
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -19,7 +21,7 @@ enum SearchSource: String, CaseIterable, Codable, Identifiable {
         case .applications: return "square.grid.2x2"
         case .windows: return "rectangle.split.2x1"
         case .layouts: return "rectangle.3.group"
-        case .calculator: return "function"
+        case .calculator: return "plus.forwardslash.minus"
         case .links: return "link"
         case .google: return "globe"
         case .tools: return "wrench.and.screwdriver"
@@ -49,7 +51,11 @@ enum MenuCommand: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-enum WidgetKind: String, Codable, CaseIterable { case clock, date, text }
+enum WidgetKind: String, Codable, CaseIterable {
+    // Keep existing note widgets readable while retiring the creation option.
+    case clock, date, batteries, timers, text
+    static let allCases: [Self] = [.clock, .date, .batteries, .timers]
+}
 enum PanelMotion: String, Codable, CaseIterable {
     case instant, fade, smooth, glide, haze
     var duration: Double {
@@ -123,7 +129,7 @@ struct WorkspaceConfiguration: Codable, Equatable {
     var sources = SearchSource.allCases
     var showTime = false
     var showTimers: Bool?
-    var showVoice: Bool?
+    var fullLauncher: Bool?
     var saveDictations: Bool?
     var pushToTalk: Bool?
     var voiceFeedback: Bool?
@@ -138,7 +144,6 @@ struct WorkspaceConfiguration: Codable, Equatable {
     static func roundedRadius(_ value: Double) -> Double { min(36, max(0, value.rounded())) }
 
     var position: LauncherPosition?
-    var clearOnDismiss: Bool?
     var menu = MenuCommand.allCases
     var clocks: [ClockWidget] = []
     func validate() throws {
@@ -220,8 +225,9 @@ final class Workspace: ObservableObject {
         return bytes
     }
     static func decode(_ bytes: Data) throws -> WorkspaceConfiguration {
-        let value = try JSONDecoder().decode(WorkspaceConfiguration.self, from: bytes)
+        var value = try JSONDecoder().decode(WorkspaceConfiguration.self, from: bytes)
         try value.validate()
+        value.sources.removeAll { !SearchSource.allCases.contains($0) }
         return value
     }
     func reload() {
@@ -312,7 +318,8 @@ extension Workspace {
     ) -> Bool {
         let city = zone == ClockWidget.systemZone ? "Local" :
             zone.split(separator: "/").last.map { String($0).replacingOccurrences(of: "_", with: " ") } ?? "Local"
-        let name = label.isEmpty ? (kind == .clock ? city : kind == .date ? "Date" : "Note") : label
+        guard WidgetKind.allCases.contains(kind) else { return false }
+        let name = label.isEmpty ? (kind == .clock ? city : kind.rawValue.capitalized) : label
         return edit { cfg in
             let n = cfg.clocks.count
             var widget = ClockWidget(

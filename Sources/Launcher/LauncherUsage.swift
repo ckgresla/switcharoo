@@ -43,10 +43,6 @@ struct LauncherUsage: Codable, Equatable {
 /// Kept separate from the window so preferences survive dismissals and app restarts.
 struct LauncherPreferences {
     let defaults: UserDefaults
-    var commandsOpen: Bool {
-        get { defaults.bool(forKey: "launcher.commands-open") }
-        nonmutating set { defaults.set(newValue, forKey: "launcher.commands-open") }
-    }
     var usage: LauncherUsage {
         get {
             guard let data = defaults.data(forKey: "launcher.usage"),

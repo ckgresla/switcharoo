@@ -14,7 +14,7 @@ final class CountdownModel: NSObject, ObservableObject, UNUserNotificationCenter
     private var generations: [UUID: Int] = [:]
     let preview: Bool
     var composing: Bool { creating || timers.isEmpty }
-    var panelHeight: CGFloat { composing ? (message.isEmpty ? 148 : 182) : 394 }
+    var panelHeight: CGFloat { composing ? (message.isEmpty ? 198 : 232) : 394 }
     var timers: [NamedCountdown] { collection.timers }
     init(preview: Bool = false) {
         self.preview = preview
@@ -61,8 +61,8 @@ final class CountdownModel: NSObject, ObservableObject, UNUserNotificationCenter
             }
         }
     }
-    @discardableResult func add(name: String, minutes: Double) -> Bool {
-        let instant = preview ? now : Date()
+    @discardableResult func add(name: String, minutes: Double, at date: Date? = nil) -> Bool {
+        let instant = date ?? (preview ? now : Date())
         guard let id = collection.add(name: name, seconds: minutes * 60, now: instant) else {
             message = timers.count >= 64 ? "64-timer limit reached." : "Duration: 1 second–24 hours."
             return false

@@ -44,6 +44,8 @@ struct ClockFace: View {
                     Text(context.date, format: .dateTime.weekday(.wide)).font(.system(size: 13)).opacity(0.72)
                     Text(context.date, format: .dateTime.month(.wide).day()).font(
                         .system(size: 21, weight: .medium))
+                case .batteries: BatteryWidget()
+                case .timers: TimerWidget(model: .shared)
                 case .text:
                     Text(clock.label).font(.system(size: 17, weight: .medium)).lineLimit(2)
                 }
@@ -61,6 +63,7 @@ struct ClockFace: View {
 
 private final class ClockPanel: NSPanel {
     let id: UUID
+    private let guides = LauncherGuides()
     private var anchor: (mouse: CGPoint, origin: CGPoint)?
     var moving: Bool { anchor != nil }
     init(_ clock: ClockWidget) {
@@ -81,16 +84,19 @@ private final class ClockPanel: NSPanel {
         if event.type == .leftMouseDown {
             anchor = (NSEvent.mouseLocation, frame.origin)
         } else if event.type == .leftMouseDragged, let anchor {
+            guides.show()
             let point = NSEvent.mouseLocation
             setFrameOrigin(
                 .init(
                     x: anchor.origin.x + point.x - anchor.mouse.x,
                     y: anchor.origin.y + point.y - anchor.mouse.y))
+            guides.update(frame: frame, screen: screen)
         } else if event.type == .leftMouseUp, moving {
+            guides.hide()
             anchor = nil
             guard let screen else { return }
             let area = screen.visibleFrame
-            let frame = LauncherPlacement.clamp(self.frame, to: area)
+            let frame = NSEvent.modifierFlags.contains(.option) ? LauncherPlacement.clamp(self.frame, to: area) : LauncherPlacement.snap(self.frame, to: area)
             setFrame(frame, display: true)
             Workspace.shared.edit { config in
                 guard let i = config.clocks.firstIndex(where: { $0.id == id }) else { return }
@@ -134,6 +140,7 @@ final class Desktop: NSObject {
     func setLauncherVisible(_ visible: Bool) {
         guard launcherVisible != visible else { return }
         launcherVisible = visible
+        PowerLevels.shared.setVisible(Workspace.shared.config.clocks.contains { $0.kind == .batteries && $0.visible(launcher: visible) })
         for clock in Workspace.shared.config.clocks {
             if clock.visible(launcher: visible) {
                 panels[clock.id]?.orderFrontRegardless()
@@ -160,6 +167,7 @@ final class Desktop: NSObject {
     }
     @objc private func reload() { DispatchQueue.main.async { Workspace.shared.reload() } }
     private func render(_ config: WorkspaceConfiguration) {
+        PowerLevels.shared.setVisible(config.clocks.contains { $0.kind == .batteries && $0.visible(launcher: launcherVisible) })
         if config.menu.isEmpty {
             if let status { NSStatusBar.system.removeStatusItem(status) }
             status = nil
@@ -224,7 +232,7 @@ final class Desktop: NSObject {
         switch action {
         case .launcher: launcher.show()
         case .switcher: (NSApp.delegate as? App)?.show(startReversed: false)
-        case .windows: launcher.show(.windowControls)
+        case .windows: launcher.showSettings(); launcher.model.openSection("Window Management")
         case .placements: break
         case .retry: WindowManager.shared.retryShortcuts()
         case .shortcuts: WindowManager.shared.toggleShortcuts()

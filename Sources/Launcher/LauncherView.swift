@@ -6,7 +6,7 @@ import SwiftUI
 struct LauncherView: View {
     @ObservedObject var model: LauncherModel
     @ObservedObject var catalog: ApplicationCatalog
-    @ObservedObject var manager: WindowManager
+    let manager: WindowManager
     @ObservedObject var calculator: CalculatorModel
     @ObservedObject private var workspace = Workspace.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -23,13 +23,13 @@ struct LauncherView: View {
         self.preview = preview
     }
     private var results: [LauncherResult] {
-        model.results(apps: catalog.applications, config: manager.configuration)
+        model.results(apps: catalog.applications)
     }
     var body: some View {
         let motion = PanelMotion.current
         VStack(spacing: 0) {
             Group {
-                if !model.route.isLookup && model.route != .settings && model.route != .search && model.route != .windowControls
+                if !model.route.isLookup && model.route != .settings && model.route != .search
                     && model.route != .schedule
                     && model.route != .timers && model.route != .snippets && model.route != .dictation
                 {
@@ -51,6 +51,8 @@ struct LauncherView: View {
                 case .settings:
                     if model.editingLayout {
                         LayoutEditor(model: model)
+                    } else if model.settingsSection == "Window Management" {
+                        WMPreferencesView(manager: manager, model: model)
                     } else if model.settingsSection == "Vocabulary" {
                         VocabularyPage(value: preview ? .init(words: ["Parakeet", "Switcharoo"]) : .saved) {
                             model.openSection("Voice")
@@ -66,7 +68,6 @@ struct LauncherView: View {
                 case .snippets: SnippetPage(model: model)
                 case .dictation:
                     DictationPage(launcher: model).onAppear { if !preview { Dictation.shared.scan() } }
-                case .windowControls: WMPreferencesView(manager: manager, embedded: true, onBack: { model.back() })
                 }
             }.transition(motion.transition)
         }.frame(maxWidth: .infinity, maxHeight: .infinity).font(SwitcharooTypography.ui(size: 14)).background(
@@ -88,6 +89,10 @@ struct LauncherView: View {
             }
         }
         .onChange(of: model.query) { _, _ in updateSearch() }
+        .onChange(of: workspace.config.fullLauncher) { _, _ in
+            model.resetBrowsing()
+            updateSearch()
+        }
         .onChange(of: workspace.config.sources) { _, _ in updateSearch() }
         .onChange(of: workspace.snippets) { _, _ in updateSearch() }
         .onChange(of: catalog.applications.count) { _, _ in LauncherController.shared.resize() }
@@ -111,7 +116,7 @@ struct LauncherView: View {
         if !preview || LauncherController.shared.model === model { LauncherController.shared.resize() }
     }
     private var hasSearchContent: Bool {
-        model.searchHeight(calculator, count: model.query.isEmpty || calculator.hasContent ? 0 : results.count) > 0
+        model.searchHeight(calculator, count: (!model.showingCommands && model.query.isEmpty) || calculator.hasContent ? 0 : results.count) > 0
     }
     @ViewBuilder private var searchContent: some View {
         if calculator.hasContent {
@@ -159,12 +164,6 @@ struct LauncherView: View {
                                     resultIcon(result, size: 20)
                                     Text(result.title).font(SwitcharooTypography.ui(size: 14)).lineLimit(1)
                                     Spacer()
-                                    if case .appearance(let mode) = result.action,
-                                        mode == SwitcharooAppearance.saved
-                                    {
-                                        Image(systemName: "checkmark").font(.system(size: 10)).foregroundStyle(
-                                            .secondary)
-                                    }
                                     if model.usage.pinned.contains(result.id) {
                                         Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(
                                             .secondary)
@@ -199,7 +198,7 @@ struct LauncherView: View {
                 }.onChange(of: model.selectedID) { _, id in proxy.scrollTo(id) }
                     .onAppear { proxy.scrollTo(model.selectedID, anchor: model.expandsUpward ? .bottom : .top) }
                     // Keep this outside the scrolling content: scrollTo must not remove the inset.
-                    .padding(.vertical, 16)
+                    .padding(.top, 4).padding(.bottom, 6)
             }
             HStack(spacing: 10) {
                 Spacer()
@@ -213,7 +212,7 @@ struct LauncherView: View {
                         LauncherKeycap(text: "⌘ K")
                     }
                 }.buttonStyle(LauncherHoverStyle(horizontal: 6, vertical: 4)).disabled(results.isEmpty)
-            }.font(SwitcharooTypography.ui(size: 11)).padding(.horizontal, 18).frame(height: 35)
+            }.font(SwitcharooTypography.ui(size: 11)).padding(.horizontal, 24).frame(height: 62)
         }
     }
     private var selectedPrimaryTitle: String {
@@ -223,7 +222,7 @@ struct LauncherView: View {
         return LauncherItemAction.actions(for: item, model: model).first?.title ?? "Open"
     }
     private var pinnedItems: [LauncherResult] {
-        model.quickResults(apps: catalog.applications, config: manager.configuration)
+        model.quickResults(apps: catalog.applications)
     }
     private var mode: LauncherModel.Intent { model.intent(answer: calculator.hasContent) }
     private var modeName: String {
@@ -236,14 +235,10 @@ struct LauncherView: View {
         }
     }
     @ViewBuilder private var indicator: some View {
-        if mode == .search {
-            Image(systemName: "magnifyingglass").font(.system(size: 21))
+        if mode == .google, let lookup = model.lookup {
+            Image(systemName: lookup.category.icon).font(.system(size: 21))
         } else {
-            if mode == .google, let lookup = model.lookup {
-                Image(systemName: lookup.category.icon).font(.system(size: 20))
-            } else {
-                LauncherGlyph(mode: mode).frame(width: 24, height: 24)
-            }
+            LauncherGlyph(mode: mode)
         }
     }
     private var motionFeedback: Animation? { PanelMotion.current.feedback }
@@ -272,7 +267,7 @@ struct LauncherView: View {
                     Button("Settings") { model.navigate(.settings) }
                 }
                 .popover(isPresented: $model.showingPinPicker, arrowEdge: .bottom) {
-                    LauncherPinPicker(model: model, catalog: catalog, manager: manager)
+                    LauncherPinPicker(model: model, catalog: catalog)
                         .onDisappear { model.focusGeneration += 1 }
                 }
             VStack(spacing: 0) {
@@ -335,18 +330,13 @@ struct LauncherView: View {
                     ActiveTimerButton(model: preview ? LauncherDiagnostics.timers : .shared) { model.navigate(.timers) }
                 }
                 if workspace.config.showTime { BarTime().fixedSize() }
-            }
-            if !model.isNow && workspace.config.showVoice != false {
-                Button {
-                    model.navigate(.dictation)
-                    Dictation.shared.scan(start: true)
-                } label: {
-                    Image(systemName: "waveform").font(.system(size: 18, weight: .medium)).frame(
-                        width: 38, height: 38
-                    )
-                    .foregroundStyle(scheme == .dark ? Color.black : Color.white)
-                    .background(scheme == .dark ? Color.white : Color.black, in: Circle())
-                }.buttonStyle(LauncherHoverStyle(radius: 19)).help("Dictate · ⇧⌘D").accessibilityLabel("Dictate")
+                if model.showingCommands {
+                    Button { model.navigate(.settings) } label: {
+                        Image(systemName: "gearshape").font(.system(size: 18))
+                            .foregroundStyle(.secondary).frame(width: 34, height: 34)
+                    }.buttonStyle(LauncherHoverStyle(radius: 10))
+                        .help("Settings").accessibilityLabel("Settings")
+                }
             }
         }.padding(.leading, 19).padding(.trailing, 18).frame(height: LauncherPlacement.barSize.height)
     }
