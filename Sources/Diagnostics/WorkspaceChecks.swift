@@ -2,6 +2,48 @@ import AppKit
 import SwiftUI
 
 extension App {
+    @MainActor private func checkMeterLifecycle(_ item: PlayingTrack) {
+        final class Meter: PlaybackMeter {
+            var pid: pid_t?
+            var emit: ((Double?) -> Void)?
+            func start(track: PlayingTrack, receive: @escaping (Double?) -> Void) {
+                pid = track.pid
+                emit = receive
+            }
+            func stop() { pid = nil; emit = nil }
+        }
+        let suite = "switcharoo.audio-test." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let meter = Meter()
+        let player = NowPlaying(meter: meter, defaults: defaults)
+        player.receive(item)
+        precondition(player.visualizing && meter.pid == nil)
+        player.setVisible(true)
+        precondition(meter.pid == item.pid)
+        meter.emit?(0.7)
+        precondition(player.levels.gain > 0)
+        var other = item
+        other.bundle = "other.player"
+        other.pid = 123
+        player.receive(other)
+        precondition(meter.pid == 123 && player.levels.gain == 0)
+        meter.emit?(nil)
+        precondition(player.meterUnavailable && player.visualizing)
+        player.toggleMeter()
+        player.receive(item)
+        precondition(meter.pid == nil && !NowPlaying(defaults: defaults).visualizing)
+        player.toggleMeter()
+        precondition(meter.pid == item.pid && NowPlaying(defaults: defaults).visualizing)
+        other.playing = false
+        player.receive(other)
+        precondition(meter.pid == nil)
+        player.receive(item)
+        player.setVisible(false)
+        precondition(meter.pid == nil)
+        print("Meter default, handoff, unavailable audio, opt-out, pause and visibility passed")
+    }
+
     @MainActor private func checkPlaybackAndCorners() {
         let now = Date(timeIntervalSince1970: 500)
         var payload: [String: Any] = [
@@ -13,6 +55,7 @@ extension App {
         ]
         let model = NowPlaying()
         let item = PlayingTrack.parse(payload, now: now)!
+        checkMeterLifecycle(item)
         precondition(item.current(now) == 18 && item.seek(0.25) == ["seek", "45000000"])
         precondition(item.seek(-1) == ["seek", "0"] && item.seek(.nan) == nil)
         precondition(!item.supports(4) && item.toggle == 1)
@@ -37,13 +80,38 @@ extension App {
             let x = PlaybackWave.margin + (width - 2 * PlaybackWave.margin) * p
             precondition(abs(PlaybackWave.fraction(at: x, width: width) - p) < 0.00001)
         }
-        var wave = PlaybackWave(strength: 1, phase: 0.6, peaks: peaks.bins, progress: 0.5)
+        let energy = PlaybackEnergy()
+        func measure(_ amplitude: Float) -> Double {
+            let pcm = (0..<1920).map { amplitude * sin(2 * Float.pi * Float($0) / 48) }
+            energy.append(pcm, count: pcm.count)
+            return energy.take()
+        }
+        let quiet = measure(0.018)
+        let loud = measure(0.36)
+        precondition(quiet > 0 && loud > 3 * quiet && loud <= 1)
+        precondition(energy.take() == 0 && measure(0) == 0)
+        for _ in 0..<16 { peaks.add(loud, fraction: nil) }
+        var wave = PlaybackWave(samples: WaveAmplitudes(peaks), progress: 0.5)
         let positions = (0...100).map { Double($0) / 100 }
         precondition(wave.offset(0.5) == 0)
         precondition(positions.prefix(50).contains { abs(wave.offset($0)) > 0.2 })
         precondition(positions.suffix(50).contains { abs(wave.offset($0)) > 0.2 })
-        wave.strength = 0
-        precondition(positions.allSatisfy { wave.offset($0) == 0 })
+        let steady = wave.samples
+        peaks.add(loud, fraction: nil)
+        precondition(steady == WaveAmplitudes(peaks))
+        for miniature in [true, false] {
+            wave.miniature = miniature
+            wave.samples = steady
+            let high = positions.map { abs(wave.offset($0)) }.max()!
+            var changing = peaks
+            for _ in 0..<16 { changing.add(quiet, fraction: nil) }
+            wave.samples = WaveAmplitudes(changing)
+            precondition(positions.map { abs(wave.offset($0)) }.max()! < high / 3)
+            for _ in 0..<4 { changing.add(0, fraction: nil) }
+            wave.samples = WaveAmplitudes(changing)
+            precondition(wave.samples == .zero && positions.allSatisfy { wave.offset($0) == 0 })
+        }
+        print("Audio-driven waveforms passed (PCM, silence, steady tones and volume changes)")
         for frame in [CGRect(x: -1920, y: 200, width: 1920, height: 1080), CGRect(x: 0, y: 0, width: 1512, height: 982)] {
             let corners = CornerInfill.corners(frame)
             precondition(corners.count == 4 && corners.allSatisfy { frame.contains($0) })

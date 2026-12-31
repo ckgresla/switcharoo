@@ -159,12 +159,18 @@ final class NowPlaying: ObservableObject {
     @Published private(set) var track: PlayingTrack?
     @Published private(set) var issue = ""
     @Published private(set) var levels = WaveformHistory()
-    @Published private(set) var visualizing = false
+    private static let levelsKey = "music.audioLevels"
+    @Published private(set) var visualizing: Bool
+    @Published private(set) var meterUnavailable = false
     @Published private(set) var visible = false
-    private let meter = PlayerMeter()
+    private let meter: PlaybackMeter
+    private let defaults: UserDefaults
     private var configured = false
     private var quit: AnyCancellable?
-    init(sample: PlayingTrack? = nil) {
+    init(sample: PlayingTrack? = nil, meter: PlaybackMeter = PlayerMeter(), defaults: UserDefaults = .standard) {
+        self.meter = meter
+        self.defaults = defaults
+        visualizing = sample != nil || (defaults.object(forKey: Self.levelsKey) as? Bool ?? true)
         track = sample
         if sample != nil {
             for i in 0..<60 {
@@ -181,13 +187,11 @@ final class NowPlaying: ObservableObject {
     func configure(_ widgets: [ClockWidget], launcher: Bool) {
         let music = widgets.filter { $0.kind == .music }
         let showing = music.contains { $0.visible(launcher: launcher) }
-        if visible != showing { visible = showing }
         if music.isEmpty {
+            setVisible(false)
             if configured {
                 configured = false
                 events.stop()
-                meter.stop()
-                visualizing = false
                 track = nil
                 levels = WaveformHistory()
                 issue = ""
@@ -199,15 +203,23 @@ final class NowPlaying: ObservableObject {
             self?.receive(nil)
             self?.issue = "Now Playing unavailable"
         })
+        setVisible(showing)
+    }
+    func setVisible(_ showing: Bool) {
+        guard visible != showing else { return }
+        visible = showing
         syncMeter()
     }
     func receive(_ next: PlayingTrack?) {
         issue = ""
         if var next {
-            if track?.bundle != next.bundle { visualizing = false }
-            if track?.identity != next.identity {
+            let changed = track?.identity != next.identity
+            if changed || track?.pid != next.pid {
+                meter.stop()
+                meterUnavailable = false
                 levels = WaveformHistory()
-            } else if next.artwork == nil { next.artwork = track?.artwork }
+            }
+            if !changed && next.artwork == nil { next.artwork = track?.artwork }
             track = next
         } else { track?.disconnect(at: .now) }
         syncMeter()
@@ -229,18 +241,24 @@ final class NowPlaying: ObservableObject {
     func toggleMeter() {
         issue = ""
         visualizing.toggle()
+        defaults.set(visualizing, forKey: Self.levelsKey)
         syncMeter()
     }
     private func syncMeter() {
-        guard visible, visualizing, let track, track.playing else { meter.stop(); return }
+        guard visible, visualizing, let track, track.connected, track.playing else {
+            meter.stop()
+            if meterUnavailable { meterUnavailable = false }
+            if levels.gain != 0 { levels.silence() }
+            return
+        }
         meter.start(track: track) { [weak self] value in
             guard let self, let active = self.track, active.playing else { return }
             guard let value else {
-                self.issue = "Waveform unavailable"
-                self.visualizing = false
-                self.meter.stop()
+                self.meterUnavailable = true
+                self.levels.silence()
                 return
             }
+            if value == 0 && self.levels.gain == 0 { return }
             self.levels.add(value, fraction: active.duration > 0 ? active.current(.now) / active.duration : nil)
         }
     }

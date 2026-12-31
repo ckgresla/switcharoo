@@ -1,18 +1,38 @@
 import SwiftUI
 
+/// One crest per measured interval. Interpolate only between real samples,
+/// so a steady signal stays steady and the clock cannot create motion.
+struct WaveAmplitudes: VectorArithmetic {
+    var values: SIMD16<Double>
+    static let zero = Self(values: .zero)
+    static func + (lhs: Self, rhs: Self) -> Self { Self(values: lhs.values + rhs.values) }
+    static func - (lhs: Self, rhs: Self) -> Self { Self(values: lhs.values - rhs.values) }
+    mutating func scale(by rhs: Double) { values *= rhs }
+    var magnitudeSquared: Double { (values * values).sum() }
+
+    init(values: SIMD16<Double>) { self.values = values }
+    init(_ levels: WaveformHistory) {
+        values = .zero
+        guard levels.gain > 0 else { return }
+        for i in 0..<16 {
+            let bin = i * (levels.bins.count - 1) / 15
+            let live = min(levels.gain, levels.recent[i])
+            values[i] = 0.80 * live + levels.gain * (0.14 + 0.06 * levels.bins[bin])
+        }
+    }
+}
+
 /// One continuous path for playback and pause. Flatten near the handle so
 /// the circle stays on the track even when a crest is passing underneath.
 struct PlaybackWave: View, Animatable {
     static let margin = 7.0
-    var strength: Double
-    let phase: Double
-    let peaks: [Double]
+    var samples: WaveAmplitudes
     var progress: Double?
     var miniature = false
     @Environment(\.colorScheme) private var scheme
-    var animatableData: Double {
-        get { strength }
-        set { strength = newValue }
+    var animatableData: WaveAmplitudes {
+        get { samples }
+        set { samples = newValue }
     }
 
     static func fraction(at x: Double, width: Double) -> Double {
@@ -20,24 +40,20 @@ struct PlaybackWave: View, Animatable {
     }
 
     func offset(_ t: Double) -> Double {
-        guard strength > 0 else { return 0 }
-        let u = t * (miniature ? 14 : 49)
-        let carrier = sin(u - phase) * 0.68 + sin(u * 1.49 - phase * 0.73) * 0.32
-        let envelope = 0.60 + 0.24 * sin(u * 0.28 + phase * 0.36) + 0.16 * cos(u * 0.46 - phase * 0.6)
-        let index = t * Double(peaks.count - 1)
+        let count = miniature ? 4 : 16
+        let x = t * Double(count)
+        let index = min(15, max(0, x - 0.5 + Double(16 - count)))
         let left = Int(index)
-        func average(_ i: Int) -> Double {
-            let center = min(i, peaks.count - 1)
-            return (peaks[max(center - 1, 0)] + 2 * peaks[center] + peaks[min(center + 1, peaks.count - 1)]) / 4
-        }
+        let a = samples.values[left]
+        let b = samples.values[min(15, left + 1)]
         func taper(_ x: Double) -> Double {
             let a = min(1, x)
             return a * a * (3 - 2 * a)
         }
-        let peak = average(left) + (average(left + 1) - average(left)) * (index - Double(left))
+        let peak = a + (b - a) * taper(index - Double(left))
         let edge = taper(min(t, 1 - t) * (miniature ? 4 : 12))
         let handle = progress.map { taper(abs(t - $0) * 22) } ?? 1
-        return strength * edge * handle * carrier * (0.78 * envelope + 0.32 * peak)
+        return edge * handle * sin(.pi * x) * peak
     }
 
     var body: some View {
@@ -45,7 +61,7 @@ struct PlaybackWave: View, Animatable {
             let inset = miniature ? 1 : Self.margin
             let width = size.width - 2 * inset
             let mid = size.height / 2
-            let count = strength > 0 ? max(1, Int(width * (miniature ? 2 : 1))) : 1
+            let count = samples != .zero ? max(1, Int(width * (miniature ? 2 : 1))) : 1
             var path = Path()
             path.move(to: CGPoint(x: inset, y: mid))
             for i in 1...count {
@@ -133,17 +149,18 @@ struct MusicCard: View {
         if !track.artist.isEmpty { return track.artist }
         return track.playing ? "Playing" : "Paused"
     }
-    private func wave(_ date: Date, progress: Double? = nil, miniature: Bool = false) -> some View {
-        let phase = animate && player.visible ? date.timeIntervalSinceReferenceDate * 3.6 : 0
-        return PlaybackWave(strength: playing ? 1 : 0, phase: phase,
-                            peaks: miniature ? player.levels.recent : player.levels.bins,
-                            progress: progress, miniature: miniature)
-            .animation(animate ? .easeInOut(duration: 0.38) : nil, value: playing)
+    private func wave(progress: Double? = nil, miniature: Bool = false) -> some View {
+        let samples = playing && player.visualizing ? WaveAmplitudes(player.levels) : .zero
+        return PlaybackWave(samples: samples, progress: progress, miniature: miniature)
+            .animation(animate ? (playing ? .linear(duration: 0.055) : .easeOut(duration: 0.32)) : nil,
+                       value: samples)
     }
     private var miniMeter: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !active || !animate)) { tick in
-            wave(tick.date, miniature: true)
-        }.frame(width: 26, height: 22).accessibilityHidden(true)
+        wave(miniature: true).frame(width: 26, height: 22).accessibilityHidden(true)
+    }
+    private var meterAction: String {
+        if player.meterUnavailable { return "Audio levels unavailable. Turn off audio levels" }
+        return player.visualizing ? "Turn off audio levels" : "Turn on audio levels"
     }
     private var controls: some View {
         VStack(spacing: 0) {
@@ -152,9 +169,9 @@ struct MusicCard: View {
                 metadata
                 HStack(spacing: 6) {
                     Button(action: player.toggleMeter) {
-                        Image(systemName: "waveform").opacity(player.visualizing ? 1 : 0.5).frame(width: 28, height: 28)
-                    }.help(player.visualizing ? "Turn off audio levels" : "Enable audio levels for this player")
-                        .accessibilityLabel(player.visualizing ? "Disable audio levels" : "Enable audio levels")
+                        Image(systemName: player.meterUnavailable ? "waveform.slash" : "waveform")
+                            .opacity(player.visualizing ? 1 : 0.5).frame(width: 28, height: 28)
+                    }.help(meterAction).accessibilityLabel(meterAction)
                         .disabled(track?.connected != true)
                     Button(action: toggle) {
                         Image(systemName: "chevron.down").frame(width: 28, height: 28)
@@ -189,7 +206,7 @@ struct MusicCard: View {
             let canSeek = track?.seek(0) != nil
             VStack(spacing: 2) {
                 GeometryReader { box in
-                    wave(tick.date, progress: duration > 0 ? fraction : nil)
+                    wave(progress: duration > 0 ? fraction : nil)
                         .contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0)
                             .onChanged { value in
