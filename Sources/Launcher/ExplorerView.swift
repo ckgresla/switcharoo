@@ -1,5 +1,7 @@
 import SwiftUI
-import Quartz
+import QuickLookThumbnailing
+import UniformTypeIdentifiers
+import PDFKit
 
 enum ExplorerGeometry {
     static let minimum = CGSize(width: 690, height: 390)
@@ -300,7 +302,7 @@ private struct ExplorerPreview: View {
             } else if item.application || cloudOnly {
                 Image(nsImage: NSWorkspace.shared.icon(forFile: item.id)).resizable().frame(width: 108, height: 108)
             } else if ready == item.id {
-                QuickPreview(url: item.url).frame(maxWidth: .infinity, maxHeight: .infinity)
+                QuickPreview(url: item.url).id(item.id).frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
             }
             VStack(spacing: 6) {
@@ -338,15 +340,76 @@ private struct ExplorerPreview: View {
     }
 }
 
-private struct QuickPreview: NSViewRepresentable {
+// QLPreviewView can abort in -deactivate if SwiftUI dismantles it while
+// activating. Use immutable, cancellable Quick Look results instead.
+enum ExplorerPreviewContent {
+    static func excerpt(_ url: URL) -> String? {
+        let ext = url.pathExtension.lowercased()
+        guard UTType(filenameExtension: ext)?.conforms(to: .plainText) == true ||
+                ["md", "org", "csv", "log", "json", "yaml", "toml", "swift", "py", "rs", "js"].contains(ext),
+              (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
+              let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        let limit = 128 * 1024
+        guard let data = try? handle.read(upToCount: limit + 1), !data.contains(0) else { return nil }
+        return String(decoding: data.prefix(limit), as: UTF8.self) + (data.count > limit ? "\n…" : "")
+    }
+
+    static func thumbnail(_ url: URL) async throws -> NSImage {
+        let generator = QLThumbnailGenerator.shared
+        let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 1100, height: 900),
+                                                   scale: 1.5, representationTypes: .all)
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            return try await generator.generateBestRepresentation(for: request).nsImage
+        } onCancel: { generator.cancel(request) }
+    }
+}
+
+private struct QuickPreview: View {
     let url: URL
-    func makeNSView(context: Context) -> QLPreviewView {
-        let view = QLPreviewView(frame: .zero, style: .compact)!
-        view.autostarts = false
+    @State private var text: String?
+    @State private var image: NSImage?
+    @State private var pdf: PDFDocument?
+    var body: some View {
+        Group {
+            if let text {
+                ScrollView {
+                    Text(verbatim: text).font(.system(size: 13, design: .monospaced))
+                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(15)
+                }
+            } else if let pdf {
+                ExplorerPDF(document: pdf)
+            } else if let image {
+                Image(nsImage: image).resizable().scaledToFit()
+            } else { ProgressView().controlSize(.small) }
+        }
+        .task(id: url) {
+            let source = url
+            let content = await Task.detached(priority: .userInitiated) {
+                ExplorerPreviewContent.excerpt(source)
+            }.value
+            guard !Task.isCancelled else { return }
+            if let content { text = content; return }
+            if source.pathExtension.lowercased() == "pdf" {
+                let doc = await Task.detached(priority: .userInitiated) { PDFDocument(url: source) }.value
+                guard !Task.isCancelled else { return }
+                if let doc { pdf = doc; return }
+            }
+            let thumbnail = try? await ExplorerPreviewContent.thumbnail(source)
+            guard !Task.isCancelled else { return }
+            image = thumbnail ?? NSWorkspace.shared.icon(forFile: source.path)
+        }
+    }
+}
+
+private struct ExplorerPDF: NSViewRepresentable {
+    let document: PDFDocument
+    func makeNSView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.document = document
         return view
     }
-    func updateNSView(_ view: QLPreviewView, context: Context) {
-        if (view.previewItem as? NSURL)?.path != url.path { view.previewItem = url as NSURL }
-    }
-    static func dismantleNSView(_ view: QLPreviewView, coordinator: ()) { view.close() }
+    func updateNSView(_ view: PDFView, context: Context) {}
 }

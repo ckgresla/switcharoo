@@ -34,7 +34,15 @@ Search the launcher for **Toggle System Appearance**, **dark mode** or **light m
 
 Use **Settings · General** to change appearance, animations, corners, login behavior and launcher size. Compact starts with the bar alone. Full opens the scrollable list. Browsing with ↓ or the magnifier does not change this preference. Select System, Light or Dark using the swatches. In **Animations**, hover or use ↑ and ↓ to preview a style. Replay repeats the sample and 1× toggles half speed. The checkmark shows the saved style. Click or press Return to apply the highlighted style. Hover over the magnifier to reveal the filter. Click it or press ⌘F to keep it open. Typing filters the current page immediately, even when the field is collapsed. ↑ and ↓ move, Return activates the selected row and Esc returns to the previous level. **Search** toggles applications, calculator, links, Google lookups, utility tools and snippets. Switcharoo’s own appearance and window management are configured only in Settings. Settings stays reachable. **Menu bar** controls Switcharoo's own status menu. Click the arrows to reorder enabled commands or press ⌥Return to move down and ⇧⌥Return to move up.
 
-Use **Quit Switcharoo** in the menu bar to stop the background app. My Schedule stays hidden from the launcher, menu bar and Settings. Its saved position in the menu is retained.
+Choose **Restart Switcharoo** from the two-window menu bar icon to relaunch. A bundled helper waits for the app to exit. If Switcharoo stops unexpectedly, the helper offers **Restart Switcharoo** and **Dismiss** in a recovery menu. It exits on a normal quit, and it does not install a login item. Use **Quit Switcharoo** in the menu bar to stop the background app. My Schedule stays hidden from the launcher, menu bar and Settings. Its saved position in the menu is retained.
+
+## Hidden Bar
+
+Enable **Settings · Menu bar · Hidden Bar** (workspace key `hiddenBar`) on macOS 27 with the app in Applications and Accessibility enabled. Start with the bar expanded. Hold ⌘ and drag the chevron between the icons you want to hide on the left and keep on the right. Click the chevron to collapse or expand. **Show All Menu Bar Icons** is also in Switcharoo’s menu and Settings. Run one menu bar organizer at a time.
+
+Switcharoo reads icon positions through Accessibility. macOS groups icons by app, so a visible icon keeps the same app’s other icons visible. System controls and Switcharoo stay available. Collapse uses Hidden Bar’s private macOS 27 menu visibility interface, which can be unavailable on future releases or hide apps running outside Applications. Switcharoo releases the restriction on exit, when a microphone or camera becomes active, when the pointer moves to the clock area or when an app launches. Access to the clock or a capture label can briefly be affected while the bar expands.
+
+The `--menu-check` diagnostic checks icon placement, cancellation, capture handling and recovery signals without hiding real menu items.
 
 ## File Explorer
 
@@ -60,7 +68,7 @@ Press Tab for quick file search, then ⌥Return to explore the selection. With n
 
 Drag the lower-right handle to resize the launcher’s Explorer. Use the arrow in the top right to detach it. The two surfaces remember their sizes separately. Detached windows support normal macOS resizing, minimizing, full screen and ⌘W. Opening an item keeps a detached window available. Drag a row to another app to share the file.
 
-Directory listings run in the background. Columns previews local documents through Quick Look, shows application icons and paths, and lists a few names for folders. Files reported as undownloaded by iCloud show a placeholder. The diagnostic flag `--explorer-check` exercises the native views offscreen with temporary fixtures and records open/reveal requests without launching applications.
+Directory listings run in the background. Columns uses Quick Look thumbnails, a scrollable text excerpt (up to 128 KiB) and native PDF previews. It shows application icons and paths and lists a few names for folders. Files reported as undownloaded by iCloud show a placeholder. The diagnostic flag `--explorer-check` exercises the native views offscreen with temporary fixtures and records open/reveal requests without launching applications.
 
 ## Calculator
 

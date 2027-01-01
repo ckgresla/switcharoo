@@ -69,3 +69,7 @@ subset includes its MIT notice in LICENSE-transcribe-rs. The Rust dependency
 lockfile records the remaining libraries, including the ONNX Runtime bindings.
 Model weights are downloaded separately, subject to their respective terms.
 See [vendor notes](lib/README.md) for provenance and supported models.
+
+## Hidden Bar
+
+The native visibility bridge, Objective-C shim and capture activity monitor come from [Hidden Bar](https://github.com/dwarvesf/hidden/tree/8b35f7328f96ec22d63a684e67c32d36cbc79d87), distributed under the MIT license in LICENSE-HiddenBar.

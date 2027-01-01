@@ -1,7 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import SwiftUI
-import Quartz
+
 
 extension App {
     /// Runs against isolated folders. Keep every window offscreen and substitute
@@ -70,11 +70,24 @@ extension App {
             try image.representation(using: .png, properties: [:])!.write(
                 to: URL(fileURLWithPath: "/tmp/switcharoo-explorer-" + name + ".png"))
         }
-        func hasQuickLook(_ view: NSView) -> Bool {
-            (view as? QLPreviewView)?.previewItem != nil || view.subviews.contains(where: hasQuickLook)
-        }
         try await capture("file")
-        precondition(hasQuickLook(host))
+        precondition(ExplorerPreviewContent.excerpt(file)?.contains("Blue hour") == true)
+        // Previously, destroying a live Quick Look view as the selection changed
+        // could abort inside QLPreviewView.deactivate on a visible window.
+        for i in 0..<24 {
+            model.move(i.isMultiple(of: 2) ? 1 : -1)
+            model.peek = i.isMultiple(of: 2)
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(i % 3 == 0 ? 132 : 20))
+        }
+        precondition(model.current?.id == file.path)
+        let asset = Bundle.main.resourceURL!.appendingPathComponent("AppIcon.png")
+        let thumb = try await ExplorerPreviewContent.thumbnail(asset)
+        precondition(thumb.size.width > 0)
+        let cancelled = Task { try await ExplorerPreviewContent.thumbnail(asset) }
+        cancelled.cancel()
+        _ = try? await cancelled.value
+        print("Quick Look thumbnail and rapid preview teardown passed")
         func press(_ value: String) { precondition(model.handle(key(value))) }
         var actions: [ExplorerFileAction] = []
         model.perform = { actions.append($0); return true }

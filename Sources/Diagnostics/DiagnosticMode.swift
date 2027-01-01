@@ -44,6 +44,11 @@ extension App {
             }
             return true
         }
+        if CommandLine.arguments.contains("--menu-check") {
+            checkMenuRecovery()
+            NSApp.terminate(nil)
+            return true
+        }
         if CommandLine.arguments.contains("--explorer-check") {
             Task { @MainActor in
                 do {

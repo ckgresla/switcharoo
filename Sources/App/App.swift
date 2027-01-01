@@ -66,9 +66,15 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         }
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        MenuShade.shared.showAll()
+        MenuRecovery.shared.stop()
+    }
+
     func applicationDidFinishLaunching(_ note: Notification) {
         SwitcharooAppearance.saved.apply()
         guard !runDiagnostic() else { return }
+        MenuRecovery.shared.start()
         ActivationMRU.shared.start()
         promptAX()
         WindowIndex.shared.start()

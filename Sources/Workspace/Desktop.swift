@@ -250,14 +250,23 @@ final class Desktop: NSObject {
         infill.update(enabled: config.cornerInfill == true)
         NowPlaying.shared.configure(config.clocks, launcher: launcherVisible)
         PowerLevels.shared.setVisible(config.clocks.contains { $0.kind == .batteries && $0.visible(launcher: launcherVisible) })
-        if config.visibleMenu.isEmpty {
+        if config.visibleMenu.isEmpty && config.hiddenBar != true {
             if let status { NSStatusBar.system.removeStatusItem(status) }
             status = nil
         } else {
-            if status == nil { status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength) }
+            if status == nil {
+                status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+                status?.autosaveName = "SwitcharooMenu"
+                status?.button?.toolTip = "Switcharoo"
+            }
             status?.button?.image = NSImage(
                 systemSymbolName: "rectangle.2.swap", accessibilityDescription: "Switcharoo")
             let menu = NSMenu()
+            if config.hiddenBar == true {
+                menu.addItem(withTitle: "Show All Menu Bar Icons", action: #selector(MenuShade.showAll),
+                    keyEquivalent: "").target = MenuShade.shared
+                if !config.visibleMenu.isEmpty { menu.addItem(.separator()) }
+            }
             for action in config.visibleMenu {
                 let item = menu.addItem(withTitle: action.label, action: #selector(run(_:)), keyEquivalent: "")
                 if action == .placements {
@@ -280,8 +289,15 @@ final class Desktop: NSObject {
                 item.target = self
                 item.representedObject = action
             }
+            let restart = NSMenuItem(title: "Restart Switcharoo", action: #selector(MenuRecovery.restart),
+                                     keyEquivalent: "")
+            restart.target = MenuRecovery.shared
+            let position = config.visibleMenu.last == .quit ? menu.numberOfItems - 1 : menu.numberOfItems
+            if position > 0 { menu.insertItem(.separator(), at: position) }
+            menu.insertItem(restart, at: position > 0 ? position + 1 : 0)
             status?.menu = menu
         }
+        MenuShade.shared.configure(enabled: config.hiddenBar == true)
         for (id, panel) in panels where !config.clocks.contains(where: { $0.id == id }) {
             if panel.presented { panel.dismissWindow { panel.close() } }
             else { panel.close() }

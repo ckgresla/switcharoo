@@ -1,0 +1,62 @@
+import AppKit
+
+private final class SimulatedCapture: CaptureActivityMonitoring {
+    var onChange: (() -> Void)?
+    var isActive = false { didSet { onChange?() } }
+}
+private final class TestRestriction: NativeVisibilityAssertion {
+    var invalidated = false
+    func invalidate() { invalidated = true }
+}
+private final class TestVisibility: NativeVisibilityProviding {
+    var isAvailable = true
+    var callback: ((Result<NativeVisibilityAssertion, Error>) -> Void)?
+    func activate(allowedSystemItems: [Int], allowedBundleIdentifiers: [String],
+                  completion: @escaping (Result<NativeVisibilityAssertion, Error>) -> Void) {
+        precondition(allowedSystemItems.count == 64 && allowedBundleIdentifiers.contains("systems.wafer.switcharoo"))
+        precondition(!allowedBundleIdentifiers.contains("left") && allowedBundleIdentifiers.contains("right"))
+        callback = completion
+    }
+}
+extension App {
+    func checkMenuRecovery() {
+        let hidden = MenuShade.hiddenIDs(["left": [10, 20], "mixed": [15, 120], "right": [300], "missing": [],
+                                        "systems.wafer.switcharoo": [30], "com.apple.controlcenter": [40]],
+                                       boundary: 100, screen: CGRect(x: 0, y: 0, width: 500, height: 400))
+        precondition(hidden == ["left"])
+        let bridge = TestVisibility()
+        let shade = MenuShade(bridge: bridge)
+        let capture = SimulatedCapture()
+        shade.watchCapture(capture)
+        shade.apply(hidden: hidden, owners: ["left", "right"])
+        let handle = TestRestriction()
+        bridge.callback?(.success(handle))
+        precondition(shade.collapsed && !handle.invalidated)
+        capture.isActive = true
+        precondition(!shade.collapsed && handle.invalidated)
+        capture.isActive = false
+        shade.watchCapture(capture)
+        shade.apply(hidden: hidden, owners: ["left", "right"])
+        let stale = TestRestriction()
+        shade.showAll()
+        bridge.callback?(.success(stale))
+        precondition(stale.invalidated && !shade.collapsed)
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SwitcharooRecovery")
+        for (bytes, expected) in [(Data(), "recovery"), (Data([0]), ""), (Data([1]), "restart")] {
+            let task = Process()
+            task.executableURL = helper
+            task.arguments = ["--check"]
+            let input = Pipe(), output = Pipe()
+            task.standardInput = input
+            task.standardOutput = output
+            try! task.run()
+            try! input.fileHandleForWriting.write(contentsOf: bytes)
+            try! input.fileHandleForWriting.close()
+            task.waitUntilExit()
+            let result = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            precondition(task.terminationStatus == 0 && result.trimmingCharacters(in: .whitespacesAndNewlines) == expected)
+        }
+        print("Recovery, quit, restart, boundary, capture expansion and stale activation checks passed")
+        print("Native menu bridge available:", NativeVisibilityBridge().isAvailable)
+    }
+}

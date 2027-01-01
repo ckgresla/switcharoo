@@ -29,13 +29,19 @@ cargo build --locked --release --manifest-path lib/handy/Cargo.toml
 cp lib/handy/target/release/switcharoo-voice "$STAGE/Contents/MacOS/"
 cp lib/handy/LICENSE-Handy "$STAGE/Contents/Resources/"
 cp lib/transcribe-rs/LICENSE "$STAGE/Contents/Resources/LICENSE-transcribe-rs"
+mkdir -p "$STAGE/Contents/Helpers"
+swiftc -O -swift-version 5 -module-cache-path "$PWD/.build/module-cache" Helpers/MenuRecovery.swift -o "$STAGE/Contents/Helpers/SwitcharooRecovery"
+cp lib/hidden-bar/LICENSE "$STAGE/Contents/Resources/LICENSE-HiddenBar"
+xcrun clang -fobjc-arc -fmodules -fmodules-cache-path="$PWD/.build/module-cache" -DHIDDENBAR_NATIVE_VISIBILITY=1 \
+  -c lib/hidden-bar/HBNativeVisibilityShim.m -o .build/HiddenBar.o
 swiftc -j 6 -O -swift-version 5 -module-cache-path "$PWD/.build/module-cache" \
   -o "$STAGE/Contents/MacOS/switcharoo.new" \
-  Sources/*/*.swift \
+  -import-objc-header lib/hidden-bar/HBNativeVisibilityShim.h lib/hidden-bar/*.swift .build/HiddenBar.o Sources/*/*.swift \
   -F "$SOULVER" -framework SoulverCore -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
   -framework AppKit -framework Carbon -framework ApplicationServices -framework SwiftUI -framework EventKit -framework UserNotifications -framework JavaScriptCore
 mv "$STAGE/Contents/MacOS/switcharoo.new" "$STAGE/Contents/MacOS/switcharoo"
 if security find-identity -p codesigning 2>/dev/null | grep -F -q "\"$IDENTITY\""; then
+  codesign --force --sign "$IDENTITY" "$STAGE/Contents/Helpers/SwitcharooRecovery"
   codesign --force --sign "$IDENTITY" "$STAGE/Contents/MacOS/switcharoo-voice"
   codesign --force --sign "$IDENTITY" "$STAGE/Contents/Frameworks/SoulverCore.framework"
   codesign --force --sign "$IDENTITY" "$STAGE/Contents/Frameworks/MediaRemoteAdapter.framework"
@@ -46,6 +52,7 @@ else
     echo "Run with Keychain access or use --build-only for an ad-hoc development bundle." >&2
     exit 1
   fi
+  codesign --force --sign - "$STAGE/Contents/Helpers/SwitcharooRecovery"
   codesign --force --sign - "$STAGE/Contents/MacOS/switcharoo-voice"
   codesign --force --sign - "$STAGE/Contents/Frameworks/SoulverCore.framework"
   codesign --force --sign - "$STAGE"

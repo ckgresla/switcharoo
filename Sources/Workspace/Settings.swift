@@ -30,6 +30,7 @@ struct SwitcharooSettingsView: View {
     @ObservedObject var model: LauncherModel
     @ObservedObject private var workspace = Workspace.shared
     @ObservedObject private var shortcuts = AppShortcuts.shared
+    @ObservedObject private var shade = MenuShade.shared
     @ObservedObject private var voice = Dictation.shared
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var appearance = SwitcharooAppearance.saved
@@ -101,7 +102,16 @@ struct SwitcharooSettingsView: View {
                 }
             }
         case "Menu bar":
-            return (config.visibleMenu + MenuCommand.allCases.filter { $0 != .schedule && !config.menu.contains($0) }).map { item in
+            var controls = [
+                PreferenceRow(title: "Hidden Bar", symbol: "menubar.rectangle", enabled: config.hiddenBar == true) {
+                    workspace.edit { $0.hiddenBar = $0.hiddenBar != true }
+                }
+            ]
+            if config.hiddenBar == true {
+                controls.append(PreferenceRow(title: "Show All Menu Bar Icons", symbol: "chevron.left",
+                    value: shade.collapsed ? "Hidden" : "Visible") { shade.showAll() })
+            }
+            return controls + (config.visibleMenu + MenuCommand.allCases.filter { $0 != .schedule && !config.menu.contains($0) }).map { item in
                 PreferenceRow(
                     title: item.label, symbol: "menubar.rectangle", enabled: config.menu.contains(item), menu: item
                 ) {
@@ -270,6 +280,7 @@ struct SwitcharooSettingsView: View {
     private var message: String {
         if !workspace.issue.isEmpty { return workspace.issue }
         switch section {
+        case "Menu bar": return shade.message
         case "Shortcuts": return shortcuts.message
         case "Voice": return voice.issue
         case "Animations" where reduced: return "Reduce Motion is enabled in macOS."

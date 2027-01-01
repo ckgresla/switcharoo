@@ -192,6 +192,7 @@ struct WorkspaceConfiguration: Codable, Equatable {
 
     var position: LauncherPosition?
     var menu = MenuCommand.allCases
+    var hiddenBar: Bool?
     // Hide Schedule without removing it from the user's saved order.
     var visibleMenu: [MenuCommand] { menu.filter { $0 != .schedule } }
     mutating func moveMenuItem(_ item: MenuCommand, by offset: Int) {
