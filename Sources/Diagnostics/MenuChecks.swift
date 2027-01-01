@@ -66,6 +66,17 @@ extension App {
         shade.showAll()
         bridge.callback?(.success(stale))
         precondition(stale.invalidated && !shade.collapsed)
+        // A warm monitor must not change an explicitly expanded menu.
+        capture.isActive = true
+        precondition(shade.message.isEmpty && !shade.collapsed)
+        capture.isActive = false
+        shade.apply(hidden: [], owners: [], hideMenu: true)
+        precondition(shade.collapsed)
+        shade.showAll()
+        precondition(!shade.collapsed)
+        shade.apply(hidden: hidden, owners: ["left", "right"], excluding: excluded, hideMenu: true)
+        bridge.callback?(.failure(NSError(domain: "TestVisibility", code: 1)))
+        precondition(!shade.collapsed && !shade.message.isEmpty)
         let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/SwitcharooRecovery")
         for (bytes, expected) in [(Data(), "recovery"), (Data([0]), ""), (Data([1]), "restart")] {
             let task = Process()

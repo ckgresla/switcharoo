@@ -18,6 +18,7 @@ codesign --verify --deep --strict .build/switcharoo.app
 "$target/switcharoo" --explorer-check
 "$target/switcharoo" --actions-check
 "$target/switcharoo" --menu-check
+"$target/switcharoo" --wm-target-check
 if [[ "${VOICE_TEST:-0}" == 1 ]]; then
     python3 scripts/check-voice.py "$target/switcharoo-voice"
 fi

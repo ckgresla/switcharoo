@@ -10,6 +10,8 @@ final class MenuShade: NSObject, ObservableObject {
     private var pouch: NSStatusItem?
     private weak var menu: NSStatusItem?
     private var menuHidden = false
+    private var menuArtwork: NSImage?
+    private var revealArtwork: DispatchWorkItem?
     private var capture: CaptureActivityMonitoring?
     private let bridge: NativeVisibilityProviding
     private var assertion: NativeVisibilityAssertion?
@@ -30,6 +32,7 @@ final class MenuShade: NSObject, ObservableObject {
         guard enabled else {
             if let pouch {
                 showAll()
+                restoreMenuArtwork()
                 NSStatusBar.system.removeStatusItem(pouch)
                 self.pouch = nil
             }
@@ -39,6 +42,9 @@ final class MenuShade: NSObject, ObservableObject {
         }
         self.menu = menu
         guard pouch == nil else { return }
+        // Register the device listeners once, outside the click path. Ignore
+        // events when expanded unless a temporary suspension needs to resume.
+        watchCapture(CaptureActivityMonitor())
         let control = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         control.autosaveName = "SwitcharooHiddenBar"
         control.button?.target = self
@@ -50,17 +56,53 @@ final class MenuShade: NSObject, ObservableObject {
     private func updateIcon() {
         guard let button = pouch?.button else { return }
         let image = collapsed || pending ? ScoutPouch.full : ScoutPouch.empty
-        button.image = image
+        if button.image !== image { button.image = image }
         let hint = collapsed || pending ? "" : " · ⌘-drag to arrange"
         button.toolTip = message.isEmpty ? (image.accessibilityDescription ?? "Hidden Bar") + hint : message
     }
 
+    // MenuBarAgent can draw a departing item in the next free slot while
+    // it reflows the bar. Keep the square hit area stable during discovery
+    // but remove the glyph before the agent starts moving items.
+    private func maskMenuArtwork() {
+        revealArtwork?.cancel()
+        revealArtwork = nil
+        guard menuArtwork == nil, let button = menu?.button, let image = button.image else { return }
+        menuArtwork = image
+        let blank = NSImage(size: image.size, flipped: false) { _ in true }
+        blank.isTemplate = true
+        button.image = blank
+    }
+
+    private func restoreMenuArtwork() {
+        revealArtwork?.cancel()
+        revealArtwork = nil
+        if let menuArtwork { menu?.button?.image = menuArtwork }
+        menuArtwork = nil
+    }
+
+    private func setMenuHidden(_ hidden: Bool) {
+        guard hidden != menuHidden, let menu, !hidden || menu.isVisible else { return }
+        menuHidden = hidden
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            context.allowsImplicitAnimation = false
+            menu.isVisible = !hidden
+        }
+    }
+
     private func releaseIcons() {
+        let reflow = assertion != nil && menuHidden
         assertion?.invalidate()
         assertion = nil
-        if menuHidden {
-            menu?.isVisible = true
-            menuHidden = false
+        setMenuHidden(false)
+        if reflow, menuArtwork != nil {
+            // Reveal at the final position after the native layout pass.
+            let work = DispatchWorkItem { [weak self] in self?.restoreMenuArtwork() }
+            revealArtwork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.065, execute: work)
+        } else {
+            restoreMenuArtwork()
         }
     }
 
@@ -73,7 +115,6 @@ final class MenuShade: NSObject, ObservableObject {
         resume = nil
         waitingForCapture = false
         waitingForClock = false
-        capture = nil
         collapsed = false
         message = ""
         updateIcon()
@@ -99,10 +140,10 @@ final class MenuShade: NSObject, ObservableObject {
 
     // App-local AXExtrasMenuBar can be empty on macOS 27 even when the
     // corresponding item is visible. Read the actual bar for this display.
-    static func positions(screen: CGRect, owners: [pid_t: String]) -> [String: [CGFloat]] {
+    static func positions(screen: CGRect) -> [String: [CGFloat]] {
         var coordinates = [String: [CGFloat]]()
         for (pid, frames) in MenuBarAgentItems.read(everyBar: true) {
-            guard let id = owners[pid] else { continue }
+            guard let id = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else { continue }
             // Keep owners seen only on another display in the allow-list.
             if coordinates[id] == nil { coordinates[id] = [] }
             for frame in frames where screen.contains(CGPoint(x: frame.midX, y: frame.midY)) {
@@ -193,18 +234,20 @@ final class MenuShade: NSObject, ObservableObject {
         let hideMenu = Self.menuIsOnLeft(menu?.button?.window?.frame, boundary: boundary, screen: screenFrame)
         let axScreen = CGRect(x: screenFrame.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - screenFrame.maxY,
                               width: screenFrame.width, height: screenFrame.height)
-        let monitor = CaptureActivityMonitor()
-        watchCapture(monitor)
-        guard !monitor.isActive else { unavailable("Icons stay visible while a microphone or camera is active."); return }
+        guard let capture else { return }
+        guard !capture.isActive else {
+            // No popover over the bar while dictating. A second click cancels.
+            suspendForCapture()
+            return
+        }
+        if hideMenu { maskMenuArtwork() }
         pending = true
         message = ""
         revision &+= 1
         let ticket = revision
         updateIcon()
-        var apps: [pid_t: String] = [:]
-        for app in NSWorkspace.shared.runningApplications { apps[app.processIdentifier] = app.bundleIdentifier }
-        DispatchQueue.global(qos: .userInitiated).async { [weak self, apps] in
-            let coordinates = Self.positions(screen: axScreen, owners: apps)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let coordinates = Self.positions(screen: axScreen)
             let hidden = Self.hiddenIDs(coordinates, boundary: boundary, screen: axScreen)
             let system = Self.hiddenIDs(Self.systemPositions(screen: axScreen), boundary: boundary, screen: axScreen)
             let excluded = Set(system.compactMap { Self.systemItems[$0] })
@@ -226,7 +269,8 @@ final class MenuShade: NSObject, ObservableObject {
     func watchCapture(_ monitor: CaptureActivityMonitoring) {
         capture = monitor
         monitor.onChange = { [weak self] in
-            guard let self, let monitor = self.capture else { return }
+            guard let self, self.pending || self.collapsed || self.waitingForCapture ||
+                  self.waitingForClock || self.resume != nil, let monitor = self.capture else { return }
             if monitor.isActive {
                 self.suspendForCapture()
             } else if self.waitingForCapture {
@@ -262,14 +306,10 @@ final class MenuShade: NSObject, ObservableObject {
             self.collapse()
         }
         resume = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65, execute: task)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: task)
     }
 
-    private func finishCollapse(hideMenu: Bool) {
-        if hideMenu, let menu, menu.isVisible {
-            menuHidden = true
-            menu.isVisible = false
-        }
+    private func finishCollapse() {
         collapsed = true
         pending = false
         updateIcon()
@@ -279,7 +319,8 @@ final class MenuShade: NSObject, ObservableObject {
     func apply(hidden: Set<String>, owners: Set<String>, excluding: Set<Int> = [], hideMenu: Bool = false) {
         guard capture?.isActive == false else { suspendForCapture(); return }
         if hidden.isEmpty && excluding.isEmpty && hideMenu {
-            finishCollapse(hideMenu: true)
+            setMenuHidden(true)
+            finishCollapse()
             return
         }
         let ticket = revision
@@ -296,9 +337,13 @@ final class MenuShade: NSObject, ObservableObject {
                 self.unavailable("macOS declined menu bar hiding. All icons are visible.")
             case .success(let handle):
                 self.assertion = handle
-                self.finishCollapse(hideMenu: hideMenu)
+                self.finishCollapse()
             }
         }
+        // Submit both changes on this turn. Waiting for the native completion
+        // lets the kangaroo move into the gap and then disappear separately.
+        // showAll() restores it on cancellation, timeout or native failure.
+        if revision == ticket && hideMenu { setMenuHidden(true) }
     }
 
     private func protectClock() {

@@ -156,6 +156,10 @@ extension App {
             }
             return true
         }
+        if let flag = CommandLine.arguments.firstIndex(of: "--wm-target-check") {
+            WindowDiagnostics.shared.checkTarget(pid: CommandLine.arguments.dropFirst(flag + 1).first.flatMap(Int32.init))
+            return true
+        }
         if CommandLine.arguments.contains("--wm-smoke-test") {
             WindowDiagnostics.shared.run()
             return true

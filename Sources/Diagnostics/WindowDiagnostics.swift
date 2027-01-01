@@ -266,3 +266,46 @@ extension WindowDiagnostics {
         }
     }
 }
+
+extension WindowDiagnostics {
+    func checkTarget(pid: pid_t?) {
+        precondition(WindowTarget.preferred([]) == nil)
+        precondition(WindowTarget.preferred([(false, false)]) == 0)
+        precondition(WindowTarget.preferred([(false, true), (true, false)]) == 1)
+        precondition(WindowTarget.preferred([(false, false), (false, true)]) == 1)
+        precondition(WindowTarget.preferred([(false, false), (false, false)]) == nil)
+        precondition(WindowTarget.preferred([(true, false), (true, false)]) == nil)
+        for dark in [false, true] {
+            let message = WindowTarget.Issue.disabled.message(app: "Emacs")
+            let view = WindowNotice(message, maxWidth: 440, radius: 22)
+            let panel = NSPanel(contentRect: view.bounds, styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+            panel.isOpaque = false
+            panel.backgroundColor = .clear
+            panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            panel.contentView = view
+            view.layoutSubtreeIfNeeded()
+            precondition(!panel.isVisible && view.frame.height < 50 && view.frame.width < 360)
+            let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            let file = "/tmp/switcharoo-window-notice-" + (dark ? "dark" : "light") + ".png"
+            try! bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: file))
+        }
+        print("Window selection and offscreen notice checks passed")
+        guard let pid, pid > 0, pid != getpid() else { exit(0) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let target = try WindowTarget.resolve(.init(pid: pid, windowID: nil))
+                guard let id = axID(target.element), let frame = WMExecutor.rect(target.element) else { exit(2) }
+                let exact = try WindowTarget.resolve(.init(pid: pid, windowID: id))
+                precondition(axID(exact.element) == id)
+                do {
+                    _ = try WindowTarget.resolve(.init(pid: pid, windowID: .max))
+                    fatalError("Unexpected fallback for a missing ID")
+                } catch WindowTarget.Issue.missingSelection {}
+                print("Resolved focused and exact window", id, frame, "Rejected stale ID")
+                exit(0)
+            } catch { print("Window access:", error); exit(1) }
+        }
+    }
+}
