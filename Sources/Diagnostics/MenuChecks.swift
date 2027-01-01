@@ -30,6 +30,12 @@ extension App {
                 precondition((0..<pixels.pixelsWide).contains { pixels.colorAt(x: $0, y: y)!.alphaComponent > 0.4 })
             }
         }
+        let display = CGRect(x: -500, y: 0, width: 500, height: 400)
+        func leftOfPouch(_ x: CGFloat) -> Bool {
+            MenuShade.menuIsOnLeft(CGRect(x: x, y: 378, width: 22, height: 22), boundary: -100, screen: display)
+        }
+        precondition(leftOfPouch(-180) && !leftOfPouch(-80) && !leftOfPouch(-610))
+        precondition(!MenuShade.menuIsOnLeft(nil, boundary: -100, screen: display))
         let system = MenuShade.hiddenIDs(["com.apple.menuextra.keyboard-brightness": [32],
                                           "com.apple.menuextra.screen-mirroring": [63],
                                           "com.apple.menuextra.display": [153],
@@ -45,17 +51,17 @@ extension App {
         let shade = MenuShade(bridge: bridge)
         let capture = SimulatedCapture()
         shade.watchCapture(capture)
-        shade.apply(hidden: hidden, owners: ["left", "right"], excluding: excluded)
+        shade.apply(hidden: hidden, owners: ["left", "right"], excluding: excluded, hideMenu: true)
         let handle = TestRestriction()
         bridge.callback?(.success(handle))
         precondition(shade.collapsed && !handle.invalidated)
         capture.isActive = true
         precondition(!shade.collapsed && handle.invalidated)
-        shade.apply(hidden: hidden, owners: ["left", "right"], excluding: excluded)
+        shade.apply(hidden: hidden, owners: ["left", "right"], excluding: excluded, hideMenu: true)
         precondition(!shade.collapsed)
         capture.isActive = false
         shade.watchCapture(capture)
-        shade.apply(hidden: hidden, owners: ["left", "right"], excluding: excluded)
+        shade.apply(hidden: hidden, owners: ["left", "right"], excluding: excluded, hideMenu: true)
         let stale = TestRestriction()
         shade.showAll()
         bridge.callback?(.success(stale))

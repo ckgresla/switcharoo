@@ -8,6 +8,8 @@ final class MenuShade: NSObject, ObservableObject {
     @Published private(set) var collapsed = false
     @Published private(set) var message = ""
     private var pouch: NSStatusItem?
+    private weak var menu: NSStatusItem?
+    private var menuHidden = false
     private var capture: CaptureActivityMonitoring?
     private let bridge: NativeVisibilityProviding
     private var assertion: NativeVisibilityAssertion?
@@ -24,7 +26,7 @@ final class MenuShade: NSObject, ObservableObject {
         super.init()
     }
 
-    func configure(enabled: Bool) {
+    func configure(enabled: Bool, menu: NSStatusItem?) {
         guard enabled else {
             if let pouch {
                 showAll()
@@ -32,8 +34,10 @@ final class MenuShade: NSObject, ObservableObject {
                 self.pouch = nil
             }
             capture = nil
+            self.menu = nil
             return
         }
+        self.menu = menu
         guard pouch == nil else { return }
         let control = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         control.autosaveName = "SwitcharooHiddenBar"
@@ -51,11 +55,19 @@ final class MenuShade: NSObject, ObservableObject {
         button.toolTip = message.isEmpty ? (image.accessibilityDescription ?? "Hidden Bar") + hint : message
     }
 
+    private func releaseIcons() {
+        assertion?.invalidate()
+        assertion = nil
+        if menuHidden {
+            menu?.isVisible = true
+            menuHidden = false
+        }
+    }
+
     @objc func showAll() {
         revision &+= 1
         pending = false
-        assertion?.invalidate()
-        assertion = nil
+        releaseIcons()
         if let clockGuard { NSEvent.removeMonitor(clockGuard); self.clockGuard = nil }
         resume?.cancel()
         resume = nil
@@ -150,6 +162,13 @@ final class MenuShade: NSObject, ObservableObject {
         })
     }
 
+    // macOS filters by bundle. Keep our bundle allowed so the pouch remains
+    // clickable, and manage just the kangaroo through its own NSStatusItem.
+    static func menuIsOnLeft(_ frame: CGRect?, boundary: CGFloat, screen: CGRect) -> Bool {
+        guard let frame, !frame.isEmpty else { return false }
+        return frame.midX < boundary && screen.contains(CGPoint(x: frame.midX, y: frame.midY))
+    }
+
     @objc func toggle() {
         if pending || collapsed || resume != nil || waitingForClock || waitingForCapture { showAll(); return }
         collapse()
@@ -171,6 +190,7 @@ final class MenuShade: NSObject, ObservableObject {
         }
         let boundary = window.frame.midX
         let screenFrame = screen.frame
+        let hideMenu = Self.menuIsOnLeft(menu?.button?.window?.frame, boundary: boundary, screen: screenFrame)
         let axScreen = CGRect(x: screenFrame.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - screenFrame.maxY,
                               width: screenFrame.width, height: screenFrame.height)
         let monitor = CaptureActivityMonitor()
@@ -190,11 +210,11 @@ final class MenuShade: NSObject, ObservableObject {
             let excluded = Set(system.compactMap { Self.systemItems[$0] })
             DispatchQueue.main.async { [weak self] in
                 guard let self, ticket == self.revision else { return }
-                guard !hidden.isEmpty || !excluded.isEmpty else {
+                guard hideMenu || !hidden.isEmpty || !excluded.isEmpty else {
                     self.unavailable("⌘-drag an app icon to the left of the pouch, then click the pouch to hide it.")
                     return
                 }
-                self.apply(hidden: hidden, owners: Set(coordinates.keys), excluding: excluded)
+                self.apply(hidden: hidden, owners: Set(coordinates.keys), excluding: excluded, hideMenu: hideMenu)
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
@@ -228,8 +248,7 @@ final class MenuShade: NSObject, ObservableObject {
         revision &+= 1
         pending = false
         resume?.cancel()
-        assertion?.invalidate()
-        assertion = nil
+        releaseIcons()
         collapsed = false
         updateIcon()
     }
@@ -246,8 +265,23 @@ final class MenuShade: NSObject, ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.65, execute: task)
     }
 
-    func apply(hidden: Set<String>, owners: Set<String>, excluding: Set<Int> = []) {
+    private func finishCollapse(hideMenu: Bool) {
+        if hideMenu, let menu, menu.isVisible {
+            menuHidden = true
+            menu.isVisible = false
+        }
+        collapsed = true
+        pending = false
+        updateIcon()
+        protectClock()
+    }
+
+    func apply(hidden: Set<String>, owners: Set<String>, excluding: Set<Int> = [], hideMenu: Bool = false) {
         guard capture?.isActive == false else { suspendForCapture(); return }
+        if hidden.isEmpty && excluding.isEmpty && hideMenu {
+            finishCollapse(hideMenu: true)
+            return
+        }
         let ticket = revision
         var allowed = owners.subtracting(hidden)
         allowed.insert(Self.ownID)
@@ -262,10 +296,7 @@ final class MenuShade: NSObject, ObservableObject {
                 self.unavailable("macOS declined menu bar hiding. All icons are visible.")
             case .success(let handle):
                 self.assertion = handle
-                self.collapsed = true
-                self.pending = false
-                self.updateIcon()
-                self.protectClock()
+                self.finishCollapse(hideMenu: hideMenu)
             }
         }
     }

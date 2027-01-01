@@ -257,6 +257,8 @@ final class Desktop: NSObject {
             if status == nil {
                 status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
                 status?.autosaveName = "SwitcharooMenu"
+                // An unexpected exit can leave AppKit's saved visibility off.
+                status?.isVisible = true
                 status?.button?.toolTip = "Switcharoo"
                 if let url = Bundle.main.url(forResource: "MenuKangaroo", withExtension: "png"),
                    let logo = NSImage(contentsOf: url) {
@@ -302,7 +304,7 @@ final class Desktop: NSObject {
             menu.insertItem(restart, at: position > 0 ? position + 1 : 0)
             status?.menu = menu
         }
-        MenuShade.shared.configure(enabled: config.hiddenBar == true)
+        MenuShade.shared.configure(enabled: config.hiddenBar == true, menu: status)
         for (id, panel) in panels where !config.clocks.contains(where: { $0.id == id }) {
             if panel.presented { panel.dismissWindow { panel.close() } }
             else { panel.close() }
