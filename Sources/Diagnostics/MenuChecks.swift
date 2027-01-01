@@ -13,7 +13,7 @@ private final class TestVisibility: NativeVisibilityProviding {
     var callback: ((Result<NativeVisibilityAssertion, Error>) -> Void)?
     func activate(allowedSystemItems: [Int], allowedBundleIdentifiers: [String],
                   completion: @escaping (Result<NativeVisibilityAssertion, Error>) -> Void) {
-        precondition(allowedSystemItems.count == 64 && allowedBundleIdentifiers.contains("systems.wafer.switcharoo"))
+        precondition(allowedSystemItems == (0..<64).filter { $0 != 4 && $0 != 7 } && allowedBundleIdentifiers.contains("systems.wafer.switcharoo"))
         precondition(!allowedBundleIdentifiers.contains("left") && allowedBundleIdentifiers.contains("right"))
         callback = completion
     }
@@ -30,6 +30,13 @@ extension App {
                 precondition((0..<pixels.pixelsWide).contains { pixels.colorAt(x: $0, y: y)!.alphaComponent > 0.4 })
             }
         }
+        let system = MenuShade.hiddenIDs(["com.apple.menuextra.keyboard-brightness": [32],
+                                          "com.apple.menuextra.screen-mirroring": [63],
+                                          "com.apple.menuextra.display": [153],
+                                          "com.apple.menuextra.sound": [100]],
+                                         boundary: 100, screen: CGRect(x: 0, y: 0, width: 500, height: 400))
+        let excluded = Set(system.compactMap { MenuShade.systemItems[$0] })
+        precondition(excluded == [4, 7])
         let hidden = MenuShade.hiddenIDs(["left": [10, 20], "mixed": [15, 120], "right": [300], "missing": [],
                                         "systems.wafer.switcharoo": [30], "com.apple.controlcenter": [40]],
                                        boundary: 100, screen: CGRect(x: 0, y: 0, width: 500, height: 400))
@@ -38,15 +45,17 @@ extension App {
         let shade = MenuShade(bridge: bridge)
         let capture = SimulatedCapture()
         shade.watchCapture(capture)
-        shade.apply(hidden: hidden, owners: ["left", "right"])
+        shade.apply(hidden: hidden, owners: ["left", "right"], excluding: excluded)
         let handle = TestRestriction()
         bridge.callback?(.success(handle))
         precondition(shade.collapsed && !handle.invalidated)
         capture.isActive = true
         precondition(!shade.collapsed && handle.invalidated)
+        shade.apply(hidden: hidden, owners: ["left", "right"], excluding: excluded)
+        precondition(!shade.collapsed)
         capture.isActive = false
         shade.watchCapture(capture)
-        shade.apply(hidden: hidden, owners: ["left", "right"])
+        shade.apply(hidden: hidden, owners: ["left", "right"], excluding: excluded)
         let stale = TestRestriction()
         shade.showAll()
         bridge.callback?(.success(stale))

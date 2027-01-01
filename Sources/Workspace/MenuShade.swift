@@ -14,7 +14,9 @@ final class MenuShade: NSObject, ObservableObject {
     private var revision = 0
     private var pending = false
     private var clockGuard: Any?
-    private var appObserver: NSObjectProtocol?
+    private var waitingForClock = false
+    private var waitingForCapture = false
+    private var resume: DispatchWorkItem?
     private static let ownID = "systems.wafer.switcharoo"
 
     init(bridge: NativeVisibilityProviding = NativeVisibilityBridge()) {
@@ -55,7 +57,10 @@ final class MenuShade: NSObject, ObservableObject {
         assertion?.invalidate()
         assertion = nil
         if let clockGuard { NSEvent.removeMonitor(clockGuard); self.clockGuard = nil }
-        if let appObserver { NSWorkspace.shared.notificationCenter.removeObserver(appObserver); self.appObserver = nil }
+        resume?.cancel()
+        resume = nil
+        waitingForCapture = false
+        waitingForClock = false
         capture = nil
         collapsed = false
         message = ""
@@ -95,16 +100,62 @@ final class MenuShade: NSObject, ObservableObject {
         return coordinates
     }
 
+    // macOS 27.2 exposes these AX identifiers under MenuBarAgent's extras
+    // menu. The numbers are the corresponding native system allow-list IDs.
+    // Leave unmapped controls, Control Center and the clock alone.
+    static let systemItems = [
+        "com.apple.menuextra.battery": 0, "com.apple.menuextra.bluetooth": 1,
+        "com.apple.menuextra.display": 3, "com.apple.menuextra.keyboard-brightness": 4,
+        "com.apple.menuextra.sound": 5, "com.apple.menuextra.wifi": 6,
+        "com.apple.menuextra.screen-mirroring": 7
+    ]
+
+    private static func systemPositions(screen: CGRect) -> [String: [CGFloat]] {
+        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 27,
+              let agent = NSRunningApplication.runningApplications(
+                withBundleIdentifier: MenuBarAgentItems.bundleIdentifier).first else { return [:] }
+        func read(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+            AXUIElementSetMessagingTimeout(element, MenuBarAgentItems.messagingTimeout)
+            var value: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
+            return value
+        }
+        var result = [String: [CGFloat]]()
+        func visit(_ element: AXUIElement, depth: Int) {
+            guard depth > 0, let children = read(element, kAXChildrenAttribute) as? [AXUIElement] else { return }
+            for child in children {
+                var pid: pid_t = 0
+                guard AXUIElementGetPid(child, &pid) == .success, pid == agent.processIdentifier else { continue }
+                if let id = read(child, kAXIdentifierAttribute) as? String, systemItems[id] != nil,
+                   let frame = AccessibilityMenuBarInventory.frame(of: child), !frame.isEmpty,
+                   screen.contains(CGPoint(x: frame.midX, y: frame.midY)) {
+                    result[id, default: []].append(frame.midX)
+                } else if depth > 1, read(child, kAXRoleAttribute) as? String == kAXGroupRole {
+                    visit(child, depth: depth - 1)
+                }
+            }
+        }
+        let app = AXUIElementCreateApplication(agent.processIdentifier)
+        if let extras = read(app, kAXExtrasMenuBarAttribute), CFGetTypeID(extras) == AXUIElementGetTypeID() {
+            visit(extras as! AXUIElement, depth: 3)
+        }
+        return result
+    }
+
     static func hiddenIDs(_ positions: [String: [CGFloat]], boundary: CGFloat, screen: CGRect) -> Set<String> {
         Set(positions.compactMap { id, xs in
-            guard id != ownID, !id.hasPrefix("com.apple."), !xs.isEmpty,
+            guard id != ownID, id != "com.apple.controlcenter", id != MenuBarAgentItems.bundleIdentifier, !xs.isEmpty,
                   xs.allSatisfy({ $0 >= screen.minX && $0 < boundary && $0 < screen.maxX }) else { return nil }
             return id
         })
     }
 
     @objc func toggle() {
-        if pending || collapsed { showAll(); return }
+        if pending || collapsed || resume != nil || waitingForClock || waitingForCapture { showAll(); return }
+        collapse()
+    }
+
+    private func collapse() {
         guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27, bridge.isAvailable,
               Bundle.main.bundleURL.path.hasPrefix("/Applications/") else {
             unavailable("Menu bar hiding requires a supported macOS release and Switcharoo in Applications.")
@@ -134,14 +185,16 @@ final class MenuShade: NSObject, ObservableObject {
         for app in NSWorkspace.shared.runningApplications { apps[app.processIdentifier] = app.bundleIdentifier }
         DispatchQueue.global(qos: .userInitiated).async { [weak self, apps] in
             let coordinates = Self.positions(screen: axScreen, owners: apps)
-            let hidden = Self.hiddenIDs(coordinates, boundary: boundary, screen: screenFrame)
+            let hidden = Self.hiddenIDs(coordinates, boundary: boundary, screen: axScreen)
+            let system = Self.hiddenIDs(Self.systemPositions(screen: axScreen), boundary: boundary, screen: axScreen)
+            let excluded = Set(system.compactMap { Self.systemItems[$0] })
             DispatchQueue.main.async { [weak self] in
                 guard let self, ticket == self.revision else { return }
-                guard !hidden.isEmpty else {
+                guard !hidden.isEmpty || !excluded.isEmpty else {
                     self.unavailable("⌘-drag an app icon to the left of the pouch, then click the pouch to hide it.")
                     return
                 }
-                self.apply(hidden: hidden, owners: Set(coordinates.keys))
+                self.apply(hidden: hidden, owners: Set(coordinates.keys), excluding: excluded)
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
@@ -153,20 +206,55 @@ final class MenuShade: NSObject, ObservableObject {
     func watchCapture(_ monitor: CaptureActivityMonitoring) {
         capture = monitor
         monitor.onChange = { [weak self] in
-            guard let self, self.capture?.isActive == true else { return }
-            self.showAll()
+            guard let self, let monitor = self.capture else { return }
+            if monitor.isActive {
+                self.suspendForCapture()
+            } else if self.waitingForCapture {
+                self.waitingForCapture = false
+                self.scheduleResume()
+            }
         }
     }
 
-    func apply(hidden: Set<String>, owners: Set<String>) {
-        guard capture?.isActive == false else { showAll(); return }
+    private func suspendForCapture() {
+        guard !waitingForCapture else { return }
+        waitingForCapture = true
+        suspend()
+        message = "Icons stay visible until microphone and camera use ends. Click to keep them visible."
+        updateIcon()
+    }
+
+    private func suspend() {
+        revision &+= 1
+        pending = false
+        resume?.cancel()
+        assertion?.invalidate()
+        assertion = nil
+        collapsed = false
+        updateIcon()
+    }
+
+    private func scheduleResume() {
+        guard !waitingForCapture, !waitingForClock, pouch != nil else { return }
+        let ticket = revision
+        let task = DispatchWorkItem { [weak self] in
+            guard let self, self.revision == ticket, self.capture?.isActive == false else { return }
+            self.showAll()
+            self.collapse()
+        }
+        resume = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65, execute: task)
+    }
+
+    func apply(hidden: Set<String>, owners: Set<String>, excluding: Set<Int> = []) {
+        guard capture?.isActive == false else { suspendForCapture(); return }
         let ticket = revision
         var allowed = owners.subtracting(hidden)
         allowed.insert(Self.ownID)
-        bridge.activate(allowedSystemItems: Array(0..<64), allowedBundleIdentifiers: allowed.sorted()) { [weak self] result in
+        bridge.activate(allowedSystemItems: (0..<64).filter { !excluding.contains($0) }, allowedBundleIdentifiers: allowed.sorted()) { [weak self] result in
             guard let self, self.revision == ticket, self.capture?.isActive == false else {
                 if case .success(let handle) = result { handle.invalidate() }
-                if self?.revision == ticket { self?.showAll() }
+                if self?.revision == ticket { self?.suspendForCapture() }
                 return
             }
             switch result {
@@ -183,19 +271,18 @@ final class MenuShade: NSObject, ObservableObject {
     }
 
     private func protectClock() {
-        // Release before a clock click so Notification Center remains reachable.
+        // Native hiding blocks Notification Center. Release on approach and
+        // restore after the pointer leaves, unless Show All cancels the hold.
         clockGuard = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
+            guard let self else { return }
             let point = NSEvent.mouseLocation
-            if NSScreen.screens.contains(where: {
+            let nearClock = NSScreen.screens.contains {
                 $0.frame.contains(point) && point.y >= $0.frame.maxY - NSStatusBar.system.thickness &&
                     point.x >= $0.frame.maxX - 115
-            }) { self?.showAll() }
-        }
-        appObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didLaunchApplicationNotification,
-            object: nil, queue: .main) { [weak self] note in
-                guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-                      app.activationPolicy != .prohibited else { return }
-                self?.showAll()
             }
+            guard nearClock != self.waitingForClock else { return }
+            self.waitingForClock = nearClock
+            if nearClock { self.suspend() } else { self.scheduleResume() }
+        }
     }
 }

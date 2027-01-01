@@ -258,9 +258,14 @@ final class Desktop: NSObject {
                 status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
                 status?.autosaveName = "SwitcharooMenu"
                 status?.button?.toolTip = "Switcharoo"
+                if let url = Bundle.main.url(forResource: "MenuKangaroo", withExtension: "png"),
+                   let logo = NSImage(contentsOf: url) {
+                    logo.size = NSSize(width: 18, height: 18)
+                    logo.isTemplate = true
+                    logo.accessibilityDescription = "Switcharoo"
+                    status?.button?.image = logo
+                } else { status?.button?.title = "S" }
             }
-            status?.button?.image = NSImage(
-                systemSymbolName: "rectangle.2.swap", accessibilityDescription: "Switcharoo")
             let menu = NSMenu()
             if config.hiddenBar == true {
                 menu.addItem(withTitle: "Show All Menu Bar Icons", action: #selector(MenuShade.showAll),

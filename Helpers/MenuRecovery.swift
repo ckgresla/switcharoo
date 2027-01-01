@@ -11,7 +11,12 @@ final class RecoveryMenu: NSObject {
     func show() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.autosaveName = "SwitcharooRecovery"
-        item.button?.image = NSImage(systemSymbolName: "rectangle.2.swap", accessibilityDescription: "Restart Switcharoo")
+        if let logo = NSImage(contentsOf: bundle.appendingPathComponent("Contents/Resources/MenuKangaroo.png")) {
+            logo.size = NSSize(width: 18, height: 18)
+            logo.isTemplate = true
+            logo.accessibilityDescription = "Restart Switcharoo"
+            item.button?.image = logo
+        } else { item.button?.title = "S" }
         item.button?.toolTip = "Switcharoo stopped"
         let menu = NSMenu()
         menu.addItem(withTitle: "Switcharoo stopped", action: nil, keyEquivalent: "")
