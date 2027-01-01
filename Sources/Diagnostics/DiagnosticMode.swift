@@ -44,6 +44,15 @@ extension App {
             }
             return true
         }
+        if CommandLine.arguments.contains("--explorer-check") {
+            Task { @MainActor in
+                do {
+                    try await self.checkExplorer()
+                    NSApp.terminate(nil)
+                } catch { print(error); exit(1) }
+            }
+            return true
+        }
         if CommandLine.arguments.contains("--workspace-checks") {
             workspaceChecks()
             return true

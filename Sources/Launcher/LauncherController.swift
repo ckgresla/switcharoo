@@ -365,6 +365,10 @@ final class LauncherController: NSObject, NSWindowDelegate {
         }
         guard let screen = (panel.isVisible && barFrame != nil ? panel.screen : savedScreen) ?? NSScreen.main
         else { return }
+        if model.route == .explorer {
+            setPanelFrame(ExplorerGeometry.frame(in: screen.visibleFrame), panel: panel)
+            return
+        }
         let hasResults = model.showingCommands || !model.query.isEmpty
         let showsCalculation = calculator.hasContent
         let count =
@@ -408,6 +412,13 @@ final class LauncherController: NSObject, NSWindowDelegate {
             frame = LauncherPlacement.clamp(frame, to: screen.visibleFrame)
         }
         setPanelFrame(frame, panel: panel)
+    }
+    func resizeExplorer(to size: CGSize, save: Bool) {
+        guard model.route == .explorer, let panel, let area = panel.screen?.visibleFrame else { return }
+        stopResizing()
+        let frame = ExplorerGeometry.frame(in: area, size: size)
+        panel.setFrame(frame, display: true)
+        if save { ExplorerGeometry.save(frame.size, key: "explorer.panel") }
     }
     private static func displayID(_ screen: NSScreen) -> UInt32 {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0

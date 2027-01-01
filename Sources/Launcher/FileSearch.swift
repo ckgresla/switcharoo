@@ -34,6 +34,7 @@ struct SearchHit: Identifiable, Equatable {
     let detail: String
     let symbol: String
     let kind: Kind
+    private(set) var isFolder = false
     var url: URL?
     var snippet: UUID?
 
@@ -43,6 +44,7 @@ struct SearchHit: Identifiable, Equatable {
         title = file.lastPathComponent
         detail = FileSearchLocations.displayPath(file.deletingLastPathComponent().path)
         self.kind = kind
+        isFolder = folder
         if folder { symbol = "folder"; return }
         switch file.pathExtension.lowercased() {
         case "png", "jpg", "jpeg", "heic", "gif", "webp": symbol = "photo"

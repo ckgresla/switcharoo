@@ -234,7 +234,7 @@ extension App {
         model.resetBrowsing()
         precondition(!model.showingCommands)
         let catalogIDs = Set(matches("").map(\.id))
-        precondition(catalogIDs == ["timers", "dictation", "settings", "calculator", "snippets", "system-appearance", "app:/Demo.app"])
+        precondition(catalogIDs == ["timers", "dictation", "settings", "calculator", "snippets", "explorer", "system-appearance", "app:/Demo.app"])
         precondition(matches("My Schedule").isEmpty && !store.config.visibleMenu.contains(.schedule))
         for query in ["appearance", "toggle system appearance", "dark mode", "light mode", "toggle appearance"] {
             let results = matches(query)

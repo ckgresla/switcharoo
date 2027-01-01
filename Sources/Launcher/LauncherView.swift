@@ -30,7 +30,7 @@ struct LauncherView: View {
         VStack(spacing: 0) {
             Group {
                 if !model.route.isLookup && model.route != .settings && model.route != .search
-                    && model.route != .schedule
+                    && model.route != .schedule && model.route != .explorer
                     && model.route != .timers && model.route != .snippets && model.route != .dictation
                 {
                     PanelHeader(model.route.title, back: model.back) { EmptyView() }
@@ -48,6 +48,10 @@ struct LauncherView: View {
                             composer
                             if !model.expandsUpward { resultSpace(remaining) }
                         }
+                    }
+                case .explorer:
+                    if let explorer = model.explorer {
+                        ExplorerView(model: explorer, back: model.back)
                     }
                 case .settings:
                     if model.editingLayout {
@@ -321,7 +325,11 @@ struct LauncherView: View {
                     focusGeneration: model.focusGeneration, move: move,
                     submit: { modifiers in
                         if model.scope != .main {
-                            model.scoped.submit(model.query, alternate: modifiers.contains(.command))
+                            if model.scope == .files && modifiers.contains(.option) {
+                                model.explore(model.scoped.selectedHit(model.query))
+                            } else {
+                                model.scoped.submit(model.query, alternate: modifiers.contains(.command))
+                            }
                         } else if modifiers.contains(.command), calculator.hasContent, calculator.canCopy,
                             calculator.evaluatedQuery == model.query, let value = calculator.answer?.value
                         {

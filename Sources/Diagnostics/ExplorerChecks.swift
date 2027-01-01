@@ -1,0 +1,158 @@
+import AppKit
+import Carbon.HIToolbox
+import SwiftUI
+import Quartz
+
+extension App {
+    /// Runs against isolated folders. Keep every window offscreen and substitute
+    /// a recorder for Finder and application launches.
+    @MainActor func checkExplorer() async throws {
+        let fm = FileManager.default
+        let temp = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: temp) }
+        let root = temp.appendingPathComponent("Documents/Studio", isDirectory: true)
+        for name in ["Design/Archive", "Design/References", "Documents", "Projects", "Writing", "Design/.drafts"] {
+            try fm.createDirectory(at: root.appendingPathComponent(name), withIntermediateDirectories: true)
+        }
+        let folder = root.appendingPathComponent("Design", isDirectory: true)
+        let file = folder.appendingPathComponent("Field notes.txt")
+        for name in ["Field notes.txt", "Archive/Winter.md", "Palette.org", "Index 10.txt", "Index 2.txt", "Reading list.md"] {
+            try "Winter studies\n\n01   Blue hour\n02   Mist\n03   Nightfall".write(
+                to: folder.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        let defaults = launcherPreferences.defaults
+        defaults.removeObject(forKey: "explorer.layout")
+        let launcher = LauncherModel()
+        launcher.setScope(.files)
+        launcher.query = "Field"
+        let samples = [SearchHit(file: folder, kind: .name, folder: true), SearchHit(file: file, kind: .name)]
+        launcher.scoped.update(launcher.query, scope: .files, examples: samples)
+        launcher.scoped.move(1)
+        func key(_ value: String, _ flags: NSEvent.ModifierFlags = [], code: Int = 0) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+                             context: nil, characters: value, charactersIgnoringModifiers: value, isARepeat: false,
+                             keyCode: UInt16(code))!
+        }
+        precondition(launcher.handleShortcut(key("\r", .option, code: kVK_Return)))
+        precondition(launcher.route == .explorer)
+        let model = launcher.explorer!
+        func waitForLoad() async throws {
+            for _ in 0..<250 {
+                if !model.loading { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            throw WorkspaceError("Explorer load timed out")
+        }
+        try await waitForLoad()
+        precondition(model.directory.path == folder.path && model.current?.id == file.path,
+                     "Selection \(model.current?.name ?? "none") on \(model.rows.count) rows: \(model.issue)")
+        precondition(model.rows.map(\.item.name).prefix(5) == ["Archive", "References", "Field notes.txt", "Index 2.txt", "Index 10.txt"])
+        let area = CGRect(x: -1440, y: 180, width: 1440, height: 850)
+        let testSize = CGSize(width: 995, height: 640)
+        ExplorerGeometry.save(testSize, key: "explorer.fixture")
+        precondition(ExplorerGeometry.frame(in: area, key: "explorer.fixture").size == testSize)
+        precondition(area.contains(ExplorerGeometry.frame(in: area, size: .init(width: 5000, height: 3000))))
+        let panel = NSPanel(contentRect: .init(origin: .zero, size: testSize), styleMask: .borderless,
+                            backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: LauncherView(model: launcher, catalog: .shared, manager: .shared,
+                                                        calculator: CalculatorModel(), preview: true))
+        host.sizingOptions = []
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.contentView = host
+        func capture(_ name: String, dark: Bool = false) async throws {
+            panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            try await Task.sleep(for: .milliseconds(550))
+            host.layoutSubtreeIfNeeded()
+            precondition(!panel.isVisible)
+            let image = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: image)
+            try image.representation(using: .png, properties: [:])!.write(
+                to: URL(fileURLWithPath: "/tmp/switcharoo-explorer-" + name + ".png"))
+        }
+        func hasQuickLook(_ view: NSView) -> Bool {
+            (view as? QLPreviewView)?.previewItem != nil || view.subviews.contains(where: hasQuickLook)
+        }
+        try await capture("file")
+        precondition(hasQuickLook(host))
+        func press(_ value: String) { precondition(model.handle(key(value))) }
+        var actions: [ExplorerFileAction] = []
+        model.perform = { actions.append($0); return true }
+        precondition(model.handle(key("\r", code: kVK_Return)))
+        precondition(model.handle(key("\r", .command, code: kVK_Return)))
+        guard case .open(let opened) = actions[0], case .reveal(let shown) = actions[1],
+              opened.path == file.path, shown.path == file.path else { fatalError("Incorrect file action") }
+        press("k"); press("k")
+        precondition(model.current?.name == "Archive")
+        precondition(model.handle(key("\r", .command, code: kVK_Return)))
+        guard case .open(let openedFolder) = actions[2], openedFolder.lastPathComponent == "Archive"
+        else { fatalError("Folder should open directly") }
+        press("l")
+        try await waitForLoad()
+        precondition(model.current?.name == "Winter.md")
+        press("h")
+        try await waitForLoad()
+        precondition(model.current?.name == "Archive")
+        try await capture("columns")
+        press("j"); press("l")
+        try await waitForLoad()
+        precondition(model.rows.isEmpty && model.current == nil)
+        press("h")
+        try await waitForLoad()
+        precondition(model.current?.name == "References")
+        press("k")
+        press("v"); press("l")
+        try await waitForLoad()
+        press("j")
+        precondition(model.current?.name == "Winter.md" && model.rows[1].depth == 1)
+        press("m")
+        try await capture("outline", dark: true)
+        press("h"); press("h")
+        precondition(model.expanded.isEmpty && model.marked.count == 1)
+        press("/"); model.filter = "index 10"
+        precondition(model.rows.count == 1 && !model.handle(key("h")))
+        model.escape()
+        press(" "); precondition(model.peek)
+        model.escape(); model.escape()
+        precondition(!model.peek && model.marked.isEmpty)
+        model.toggleHidden()
+        try await waitForLoad()
+        precondition(model.rows.contains { $0.item.name == ".drafts" })
+        model.visit(folder); model.visit(root); model.visit(folder, select: file)
+        try await waitForLoad()
+        precondition(model.current?.id == file.path)
+        model.toggleFavorite(folder.path)
+        precondition(model.favorites.contains(folder.path))
+        model.toggleFavorite(folder.path)
+        press("r")
+        model.proposedName = "Index 2.txt"
+        model.commitRename()
+        while model.renaming { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(!model.issue.isEmpty && fm.fileExists(atPath: file.path))
+        model.proposedName = "New name.txt"
+        model.commitRename()
+        while model.renaming { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitForLoad()
+        precondition(model.current?.name == "New name.txt" && !fm.fileExists(atPath: file.path))
+        launcher.hide(suspend: true)
+        launcher.open(.explorer, resume: true)
+        precondition(launcher.explorer === model)
+        launcher.back()
+        launcher.scoped.update("Field", scope: .files, examples: samples)
+        precondition(launcher.scope == .files && launcher.query == "Field" && launcher.scoped.selection == 1)
+        launcher.explore(samples[0])
+        precondition(launcher.explorer?.directory.path == folder.path)
+        let window = ToolWindowHost.shared.makeExplorer(model)
+        precondition(!window.isVisible && window.session === model && window.styleMask.contains(.resizable))
+        window.setContentSize(testSize)
+        ToolWindowHost.shared.windowDidEndLiveResize(.init(name: NSWindow.didEndLiveResizeNotification, object: window))
+        precondition(ExplorerGeometry.frame(in: area, key: "explorer.window").size == testSize)
+        precondition(model.handle(key("w", .command)))
+        precondition(!window.isVisible && model.detached)
+        launcher.explore(SearchHit(file: URL(fileURLWithPath: "/System/Applications/Preview.app"), kind: .name))
+        if launcher.explorer?.layout == .outline { launcher.explorer?.toggleLayout() }
+        try await capture("apps", dark: true)
+        precondition(launcher.explorer?.current?.application == true)
+        print("Explorer passed: keyboard, file and folder actions, Quick Look, tree, filter, marks, stale loads, resize, suspension, return and detached window")
+    }
+}

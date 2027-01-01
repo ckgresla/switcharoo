@@ -39,6 +39,34 @@ final class ToolWindowHost: NSObject, NSWindowDelegate {
     private var windows: [SwitcharooTool: NSWindow] = [:]
     private var readers: [NSWindow] = []
 
+    func openExplorer(_ session: ExplorerModel) {
+        let window = makeExplorer(session)
+        NSApp.activate(ignoringOtherApps: true)
+        window.revealWindow(key: true)
+    }
+
+    func makeExplorer(_ session: ExplorerModel) -> ExplorerWindow {
+        let area = NSScreen.main?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1200, height: 800)
+        let window = ExplorerWindow(contentRect: ExplorerGeometry.frame(in: area, key: "explorer.window"),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        session.detached = true
+        session.close = { [weak window] in window?.performClose(nil) }
+        session.detach = nil
+        window.session = session
+        window.title = "Switcharoo · File Explorer"
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.delegate = self
+        window.contentMinSize = ExplorerGeometry.minimum
+        window.collectionBehavior = [.fullScreenPrimary]
+        let host = NSHostingView(rootView: ExplorerView(model: session, back: nil))
+        host.sizingOptions = []
+        window.contentView = host
+        window.center()
+        readers.append(window)
+        return window
+    }
+
     func openReader(_ source: String) {
         let window = NSWindow(
             contentRect: .init(x: 0, y: 0, width: 720, height: 640),
@@ -64,6 +92,11 @@ final class ToolWindowHost: NSObject, NSWindowDelegate {
             !sender.styleMask.contains(.fullScreen) else { return true }
         sender.presentation.run(sender, entering: false, style: .current) { [weak sender] in sender?.close() }
         return false
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) {
+        guard let window = notification.object as? ExplorerWindow, !window.styleMask.contains(.fullScreen) else { return }
+        ExplorerGeometry.save(window.contentLayoutRect.size, key: "explorer.window")
     }
 
     func windowWillClose(_ notification: Notification) {

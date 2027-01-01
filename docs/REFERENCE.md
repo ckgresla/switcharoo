@@ -11,7 +11,8 @@ The default shortcut is ⌥⌘Space. Existing shortcuts are preserved. To use �
 | ⌘, | Open Settings in the active panel |
 | ↓ or magnifier | Browse commands |
 | Tab / ⇧Tab | Cycle search modes forward or backward, keeping the current query |
-| ⌘Return in Files | Show the selected item in Finder |
+| ⌥Return in Files | Explore the selected folder or locate the file in its parent |
+| ⌘Return in Files | Open a folder in Finder or reveal a file |
 | ⌥⌘C in Files | Copy the selected path |
 | ⌘K | Contextual actions for the current result or bar |
 | ⌃J / ⌃K | Move down / up in launcher results, Settings, actions, pins or the window list |
@@ -34,6 +35,32 @@ Search the launcher for **Toggle System Appearance**, **dark mode** or **light m
 Use **Settings · General** to change appearance, animations, corners, login behavior and launcher size. Compact starts with the bar alone. Full opens the scrollable list. Browsing with ↓ or the magnifier does not change this preference. Select System, Light or Dark using the swatches. In **Animations**, hover or use ↑ and ↓ to preview a style. Replay repeats the sample and 1× toggles half speed. The checkmark shows the saved style. Click or press Return to apply the highlighted style. Hover over the magnifier to reveal the filter. Click it or press ⌘F to keep it open. Typing filters the current page immediately, even when the field is collapsed. ↑ and ↓ move, Return activates the selected row and Esc returns to the previous level. **Search** toggles applications, calculator, links, Google lookups, utility tools and snippets. Switcharoo’s own appearance and window management are configured only in Settings. Settings stays reachable. **Menu bar** controls Switcharoo's own status menu. Click the arrows to reorder enabled commands or press ⌥Return to move down and ⇧⌥Return to move up.
 
 Use **Quit Switcharoo** in the menu bar to stop the background app. My Schedule stays hidden from the launcher, menu bar and Settings. Its saved position in the menu is retained.
+
+## File Explorer
+
+Press Tab for quick file search, then ⌥Return to explore the selection. With no selection, Explorer opens Home. You can also run **File Explorer** from the main launcher. Esc backs out of a filter, preview or marks before returning to your search. The back arrow returns directly.
+
+| Key | Action |
+| --- | --- |
+| J / K or ↓ / ↑ | Move down or up |
+| H / L or ← / → | Go to the parent or enter a folder. In Outline, collapse or expand a branch |
+| V | Switch between Columns and Outline |
+| Space | Expand or close the preview |
+| Return | Open the item in its default application |
+| ⌘Return | Open a folder in Finder or select a file there |
+| ⇧⌘N | Move the current session into a separate window |
+| / or ⌘F | Filter the visible list by name. Esc clears the filter |
+| A | Visit Applications. The locations menu also includes System Applications |
+| ⌘D | Add or remove the current folder from Favorites |
+| M | Mark or unmark an item. The menu can reveal marked items together |
+| ⌥⌘C | Copy marked paths or the current path |
+| R | Rename the selection. Return confirms and Esc cancels. Existing names cannot be overwritten |
+| ⌘R | Refresh the directory |
+| ⇧⌘. | Show or hide hidden files |
+
+Drag the lower-right handle to resize the launcher’s Explorer. Use the arrow in the top right to detach it. The two surfaces remember their sizes separately. Detached windows support normal macOS resizing, minimizing, full screen and ⌘W. Opening an item keeps a detached window available. Drag a row to another app to share the file.
+
+Directory listings run in the background. Columns previews local documents through Quick Look, shows application icons and paths, and lists a few names for folders. Files reported as undownloaded by iCloud show a placeholder. The diagnostic flag `--explorer-check` exercises the native views offscreen with temporary fixtures and records open/reveal requests without launching applications.
 
 ## Calculator
 

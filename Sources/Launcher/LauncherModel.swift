@@ -4,13 +4,14 @@ import Combine
 import SwiftUI
 
 enum LauncherRoute: Equatable {
-    case search, settings, schedule, timers, calculator, reader, snippets, dictation
+    case search, explorer, settings, schedule, timers, calculator, reader, snippets, dictation
     case lookup(GoogleLookup)
     var isLookup: Bool { if case .lookup = self { return true }; return false }
     var title: String {
         switch self {
         case .lookup(let lookup): return lookup.service
         case .search: return "Switcharoo"
+        case .explorer: return "File Explorer"
         case .settings: return "Settings"
         case .schedule: return "My Schedule"
         case .timers: return "Timers"
@@ -46,6 +47,24 @@ final class LauncherModel: ObservableObject {
     private var queryRevision = 0
     @Published private(set) var scope = LauncherScope.main
     let scoped = ScopedSearch()
+    private(set) var explorer: ExplorerModel?
+
+    func explore(_ hit: SearchHit? = nil) {
+        let url = hit?.url ?? FileManager.default.homeDirectoryForCurrentUser
+        let directory = hit?.isFolder ?? true
+        let session = ExplorerModel(directory: directory ? url : url.deletingLastPathComponent(),
+                                    selected: directory ? nil : url)
+        session.close = { LauncherController.shared.dismiss() }
+        session.detach = { [weak session] in
+            guard let session else { return }
+            let launcher = LauncherController.shared
+            launcher.model.back()
+            launcher.dismiss(suspend: true)
+            ToolWindowHost.shared.openExplorer(session)
+        }
+        explorer = session
+        navigate(.explorer)
+    }
     var canCycle: Bool {
         route == .search && !staged && !showingPinPicker && actionItem == nil
             && Workspace.shared.config.launcherScopes.count > 1
@@ -216,7 +235,11 @@ final class LauncherModel: ObservableObject {
         let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         if scope != .main {
-            if flags == .command && event.keyCode == kVK_Return {
+            if scope == .files, flags == .option, event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter {
+                explore(scoped.selectedHit(query))
+                return true
+            }
+            if flags == .command && (event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter) {
                 scoped.submit(query, alternate: true)
                 return true
             }
@@ -290,6 +313,7 @@ final class LauncherModel: ObservableObject {
         usage.togglePin(id)
         saveUsage()
     }
+    private var cachedFilesEnabled = true
     private var cachedApps: [LaunchableApplication] = []
     private var rankingDirty = true
     private var cachedRunning = Set<String>()
@@ -304,8 +328,10 @@ final class LauncherModel: ObservableObject {
         let workspace = Workspace.shared
         guard
             rankingDirty || cachedApps != apps || cachedRunning != running
+                || cachedFilesEnabled != (workspace.config.filesMode != false)
                 || cachedSources != workspace.config.sources || cachedSnippets != workspace.snippets
         else { return }
+        cachedFilesEnabled = workspace.config.filesMode != false
         cachedSources = workspace.config.sources
         cachedSnippets = workspace.snippets
         rankingDirty = false
@@ -338,6 +364,7 @@ final class LauncherModel: ObservableObject {
             switch result.id {
             case "settings": return true
             case "calculator": return enabled.contains(.calculator)
+            case "explorer": return enabled.contains(.tools) && Workspace.shared.config.filesMode != false
             case "snippets": return enabled.contains(.snippets)
             default: return enabled.contains(.tools)
             }
@@ -367,6 +394,9 @@ final class LauncherModel: ObservableObject {
                 id: "timers", title: "Timers", detail: "Timer", symbol: "timer", keywords: "countdown focus",
                 action: .route(.timers)),
             .init(
+                id: "explorer", title: "File Explorer", detail: "Files", symbol: "folder",
+                keywords: "browse files folders finder directory tree", action: .route(.explorer)),
+            .init(
                 id: "system-appearance", title: "Toggle System Appearance", detail: "macOS",
                 symbol: "circle.lefthalf.filled", keywords: "light mode dark mode theme switch",
                 action: .toggleSystemAppearance),
@@ -391,7 +421,7 @@ final class LauncherModel: ObservableObject {
     }
     func hide(suspend: Bool) {
         scoped.stop(remember: suspend)
-        if !suspend { setScope(.main) }
+        if !suspend { setScope(.main); explorer = nil }
         suspended = suspend && !(route == .dictation && Dictation.shared.compact)
         addingWidget = false
         actionItem = nil
@@ -404,7 +434,8 @@ final class LauncherModel: ObservableObject {
         }
     }
     func navigate(_ route: LauncherRoute) {
-        if route != .search { scoped.stop() }
+        if route != .explorer { explorer = nil }
+        if route != .search { scoped.stop(remember: route == .explorer) }
         if route == .search && !Workspace.shared.config.launcherScopes.contains(scope) { setScope(.main) }
         if route == .settings {
             filterPinned = false
@@ -458,6 +489,10 @@ final class LauncherModel: ObservableObject {
         }
         if route == .settings && settingsSection != "General" {
             openSection("General")
+            return
+        }
+        if route == .explorer {
+            navigate(.search)
             return
         }
         if route == .search {
@@ -548,7 +583,7 @@ final class LauncherModel: ObservableObject {
             }
         case .route(let route):
             complete()
-            navigate(route)
+            if route == .explorer { explore() } else { navigate(route) }
         case .application(let app):
             recentApps.removeAll { $0 == app.id }
             recentApps.insert(app.id, at: 0)

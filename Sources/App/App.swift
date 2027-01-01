@@ -127,6 +127,14 @@ final class App: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                 self.openPrefs(nil)
                 return nil
             }
+            if let window = NSApp.keyWindow, ev.window == nil || ev.window === window {
+                if let explorer = (window as? ExplorerWindow)?.session, explorer.handle(ev) { return nil }
+                if window === LauncherController.shared.panel {
+                    let launcher = LauncherController.shared.model
+                    if let explorer = launcher.explorer, explorer.handle(ev) { return nil }
+                    if launcher.scope == .files, launcher.handleShortcut(ev) { return nil }
+                }
+            }
             guard self.panel.presented, let direction = ev.vimListMove else { return ev }
             self.cycle(reverse: direction < 0)
             return nil

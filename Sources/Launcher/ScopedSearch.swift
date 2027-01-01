@@ -49,7 +49,8 @@ final class ScopedSearch: ObservableObject {
 
     private var resumeID: String?
     func stop(remember: Bool = false) {
-        resumeID = remember && hits.indices.contains(selection) ? hits[selection].id : nil
+        if !remember { resumeID = nil }
+        else if hits.indices.contains(selection) { resumeID = hits[selection].id }
         generation &+= 1
         debounce?.cancel()
         debounce = nil
@@ -141,16 +142,16 @@ final class ScopedSearch: ObservableObject {
         LauncherController.shared.model.clearSubmittedQuery()
         LauncherController.shared.dismiss(restoreFocus: true)
     }
+    func selectedHit(_ text: String) -> SearchHit? {
+        guard text == query, hits.indices.contains(selection) else { return nil }
+        return hits[selection]
+    }
     func submit(_ text: String, alternate: Bool) {
         guard text == query, hits.indices.contains(selection) else { return }
         let item = hits[selection]
         let launcher = LauncherController.shared
         if let url = item.url {
-            if alternate {
-                launcher.model.clearSubmittedQuery()
-                launcher.dismiss()
-                NSWorkspace.shared.activateFileViewerSelecting([url])
-            } else if NSWorkspace.shared.open(url) {
+            if ExplorerFileAction.target(url, folder: item.isFolder, finder: alternate).perform() {
                 launcher.model.clearSubmittedQuery()
                 launcher.dismiss()
             } else { issue = "Couldn’t open this file." }
@@ -192,15 +193,20 @@ struct ScopedResults: View {
                 }
                 .defaultScrollAnchor(upward ? .bottom : .top)
                 .onChange(of: search.selection) { _, index in proxy.scrollTo(index) }
-                .onChange(of: search.hits.first?.id) { _, _ in proxy.scrollTo(0, anchor: upward ? .bottom : .top) }
+                .onChange(of: search.hits.first?.id) { _, _ in proxy.scrollTo(search.selection, anchor: upward ? .bottom : .top) }
                 .overlay {
                     if search.hits.isEmpty { Text(empty).font(.system(size: 14)).foregroundStyle(.secondary) }
                 }
             }
             HStack(spacing: 7) {
                 if search.busy { ProgressView().controlSize(.mini) }
+                if files {
+                    Button { LauncherController.shared.model.explore(search.selectedHit(query)) } label: {
+                        HStack { Text("Explore"); LauncherKeycap(text: "⌥ ↩") }
+                    }
+                }
                 if !search.hits.isEmpty {
-                    Text(search.issue.isEmpty ? (files && query.isEmpty ? "Recent files" : "") : search.issue)
+                    Text(search.issue)
                         .lineLimit(1)
                 }
                 Spacer()
@@ -237,6 +243,7 @@ struct ScopedResults: View {
         }.buttonStyle(LauncherHoverStyle(radius: 11)).help(hit.url?.path ?? hit.title)
             .contextMenu {
                 if files {
+                    Button("Explore") { search.selection = i; LauncherController.shared.model.explore(hit) }
                     Button("Show in Finder") { search.selection = i; search.submit(query, alternate: true) }
                     Button("Copy path") { search.selection = i; search.copyPath(query) }
                 } else {
