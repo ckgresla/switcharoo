@@ -88,7 +88,7 @@ struct VoiceHistoryBody: View {
                     QuietIcon(name: "trash", title: "Delete dictation") { deleting = true }
                     Spacer()
                     Button(copied == entry.id ? "Copied" : "Copy") { copy(history.draft, entry.id) }
-                    Button("Insert") { TextDelivery.insert(history.draft) }
+                    Button("Insert") { TextDelivery.insert(history.draft, destination: .reviewed) }
                     if history.changed {
                         Button("Save") { history.commit() }.buttonStyle(ToolButton(prominent: true))
                             .keyboardShortcut("s").disabled(history.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

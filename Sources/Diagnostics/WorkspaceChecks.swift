@@ -160,8 +160,45 @@ extension App {
         }
     }
 
-    /// No hotkeys, clipboard writes, microphone access, or global preferences.
+    private func checkDictationTargets() {
+        precondition(!DictationTarget.allowsApp(nil))
+        precondition(!DictationTarget.allowsApp("com.apple.finder"))
+        precondition(!DictationTarget.allowsApp("com.apple.dock"))
+        precondition(DictationTarget.allowsApp("com.openai.codex"))
+        func accepts(_ role: String, _ subrole: String = "", enabled: Bool = true,
+                     focused: Bool = true, editable: Bool? = nil, writable: String? = nil) -> Bool {
+            var values: [String: AnyObject] = [kAXRoleAttribute: role as NSString, kAXSubroleAttribute: subrole as NSString,
+                kAXEnabledAttribute: enabled as NSNumber, kAXFocusedAttribute: focused as NSNumber]
+            if let editable { values["AXIsEditable"] = editable as NSNumber }
+            return DictationTarget.accepts(values) { $0 == writable }
+        }
+        precondition(!accepts(kAXGroupRole, "AXLandmarkRegion"))
+        precondition(!accepts(kAXButtonRole, writable: kAXValueAttribute))
+        precondition(!accepts(kAXTextFieldRole, kAXSecureTextFieldSubrole, editable: true))
+        precondition(!accepts(kAXTextAreaRole, editable: false, writable: kAXValueAttribute))
+        precondition(!accepts(kAXTextFieldRole, enabled: false, editable: true))
+        precondition(!accepts(kAXTextFieldRole, focused: false, editable: true))
+        precondition(!accepts(kAXTextAreaRole, writable: kAXSelectedTextRangeAttribute))
+        precondition(accepts(kAXTextAreaRole, writable: kAXSelectedTextAttribute))
+        precondition(accepts(kAXTextFieldRole, writable: kAXValueAttribute))
+        precondition(accepts(kAXGroupRole, editable: true))
+        let a = DictationTarget(pid: 42, field: AXUIElementCreateApplication(42))
+        let b = DictationTarget(pid: 42, field: AXUIElementCreateApplication(43))
+        let recorded = TextDelivery.Destination.recorded(a)
+        precondition(recorded.accepts(a) && !recorded.accepts(b) && !recorded.accepts(nil))
+        precondition(!TextDelivery.Destination.recorded(nil).accepts(a))
+        precondition(!TextDelivery.Destination.reviewed.accepts(nil))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setString("Before", forType: .string)
+        TextDelivery.insert("Clipboard only", restore: true, destination: .recorded(nil), board: board)
+        precondition(board.string(forType: .string) == "Clipboard only")
+        print("Dictation clipboard fallback, Finder exclusion, editable fields and focus changes passed")
+    }
+
+    /// No hotkeys, general clipboard writes, microphone access, or global preferences.
     func workspaceChecks() {
+        checkDictationTargets()
         precondition(VoiceVocabulary.lines(" Acme \n ACME\n New York \n") == ["Acme", "New York"])
         let packet = try! VoiceVocabulary(words: ["Switcharoo"], fillers: ["hmm"]).packet()
         precondition(packet.count > 4 && packet.dropFirst(4).first == 123)

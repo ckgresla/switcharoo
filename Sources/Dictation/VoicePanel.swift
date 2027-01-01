@@ -182,7 +182,7 @@ struct DictationPage: View {
                         copied = true
                         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
                     }
-                    Button("Insert") { TextDelivery.insert(voice.transcript) }
+                    Button("Insert") { TextDelivery.insert(voice.transcript, destination: .reviewed) }
                         .buttonStyle(ToolButton(prominent: true)).keyboardShortcut(.return, modifiers: .command)
                 } else {
                     Button {

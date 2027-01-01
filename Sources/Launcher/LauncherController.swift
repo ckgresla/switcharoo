@@ -142,6 +142,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         }
     }
     private var voiceDisplay: UInt32?
+    private(set) var voiceTarget: DictationTarget?
     private var voiceKey = VoiceShortcutState()
     private func voiceShortcut(pressed: Bool) {
         let voice = Dictation.shared
@@ -165,6 +166,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
         } else if Dictation.shared.phase == .idle, Dictation.shared.download == nil {
             let pointer = NSEvent.mouseLocation
             voiceDisplay = NSScreen.screens.first { $0.frame.contains(pointer) }.map(Desktop.displayID)
+            voiceTarget = Workspace.shared.config.copyVoiceOnly == true ? nil : DictationTarget.capture()
             Dictation.shared.compact = true
             show(.dictation)
             Dictation.shared.scan(start: true)
@@ -304,6 +306,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
     func dismiss(restoreFocus: Bool = false, suspend: Bool = false) {
         guard isVisible else { return }
         dismissing = true
+        voiceTarget = nil
         model.hide(suspend: suspend)
         calculator.suspendClock()
         finishDrag()

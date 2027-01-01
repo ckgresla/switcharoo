@@ -310,12 +310,9 @@ final class Dictation: ObservableObject {
                 else if insert, LauncherController.shared.isVisible, LauncherController.shared.model.route == .dictation {
                     let config = Workspace.shared.config
                     let delivery = output.text + (config.voiceTrailingSpace == true ? " " : "")
-                    if config.copyVoiceOnly == true {
-                        TextDelivery.copy(delivery)
-                        LauncherController.shared.dismiss(restoreFocus: true)
-                    } else {
-                        TextDelivery.insert(delivery, restore: config.restoreVoiceClipboard != false)
-                    }
+                    let target = config.copyVoiceOnly == true ? nil : LauncherController.shared.voiceTarget
+                    TextDelivery.insert(delivery, restore: config.restoreVoiceClipboard != false,
+                                        destination: .recorded(target))
                     return
                 }
                 if !output.text.isEmpty {
@@ -328,34 +325,64 @@ final class Dictation: ObservableObject {
 }
 
 enum TextDelivery {
-    static func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+    static func copy(_ text: String, to board: NSPasteboard = .general) {
+        board.clearContents()
+        board.setString(text, forType: .string)
     }
-    /// Insert only into the previous app when it actually regains focus.
-    static func insert(_ text: String, restore: Bool = false) {
+    enum Destination {
+        case application
+        case reviewed
+        case recorded(DictationTarget?)
+
+        func accepts(_ current: @autoclosure () -> DictationTarget?) -> Bool {
+            switch self {
+            case .application: return true
+            case .reviewed: return current() != nil
+            case .recorded(let original): return original != nil && original == current()
+            }
+        }
+    }
+
+    static func insert(_ text: String, restore: Bool = false, destination: Destination = .application,
+                       board: NSPasteboard = .general) {
         let launcher = LauncherController.shared
         let pid = launcher.previousFocus.applicationPID
-        let saved = restore ? ClipboardSnapshot(board: .general) : nil
-        copy(text)
-        let change = NSPasteboard.general.changeCount
-        launcher.dismiss(restoreFocus: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-            guard let pid, pid != ProcessInfo.processInfo.processIdentifier,
-                NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-                NSPasteboard.general.changeCount == change, AXIsProcessTrusted()
-            else {
-                NSSound.beep()
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        var restoreFocus = true
+        if case .recorded(let target) = destination {
+            // Do not reactivate an old window after the user switched focus.
+            restoreFocus = front == ProcessInfo.processInfo.processIdentifier
+            guard let target, target.pid == pid, restoreFocus || front == pid else {
+                copy(text, to: board)
+                launcher.dismiss(restoreFocus: restoreFocus)
                 return
             }
-            for down in [true, false] {
-                let event = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: down)
-                event?.flags = .maskCommand
-                event?.postToPid(pid)
+        }
+        let saved = restore ? ClipboardSnapshot(board: board) : nil
+        copy(text, to: board)
+        let change = board.changeCount
+        launcher.dismiss(restoreFocus: restoreFocus)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            guard let pid, pid != ProcessInfo.processInfo.processIdentifier,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  board.changeCount == change, AXIsProcessTrusted() else {
+                if case .application = destination { NSSound.beep() }
+                return
+            }
+            // Check the live destination immediately before posting. Returning
+            // here leaves the transcript in place, even with restoration enabled.
+            guard destination.accepts(DictationTarget.capture()),
+                  let down = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: false),
+                  board.changeCount == change,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+            for event in [down, up] {
+                event.flags = .maskCommand
+                event.postToPid(pid)
             }
             if let saved {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    saved.restore(on: .general, ifUnchanged: change)
+                    saved.restore(on: board, ifUnchanged: change)
                 }
             }
         }
