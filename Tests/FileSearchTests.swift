@@ -12,6 +12,16 @@ import NaturalLanguage
                              ("Studio", "Notes from the studio"), ("Field notes", "A studio in winter")] {
             try body.write(to: root.appendingPathComponent(name + ".txt"), atomically: true, encoding: .utf8)
         }
+        let cloud = root.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs/Art & Design", isDirectory: true)
+        let folder = cloud.appendingPathComponent("Gallery864", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try "Gallery864".write(to: root.appendingPathComponent("References.txt"), atomically: true, encoding: .utf8)
+        precondition(FileSearchLocations.requestAccess(to: cloud))
+        precondition(!FileSearchLocations.requestAccess(to: root.appendingPathComponent("absent")))
+        let drive = FileSearchLocations.drive
+        precondition(FileSearchLocations.displayPath(drive.path) == "iCloud Drive")
+        precondition(FileSearchLocations.displayPath(drive.path + "/Art") == "iCloud Drive/Art")
+        precondition(!FileSearchLocations.displayPath(drive.path + "Extra").hasPrefix("iCloud Drive"))
         let importer = Process()
         importer.executableURL = URL(fileURLWithPath: "/usr/bin/mdimport")
         importer.arguments = ["-i", root.path]
@@ -40,6 +50,18 @@ import NaturalLanguage
         guard matches.map(\.kind) == [.name, .content] else {
             throw WorkspaceError("Spotlight did not return both test documents. Check indexing on the test volume.")
         }
+        let folderDeadline = Date().addingTimeInterval(15)
+        var gallery: [SearchHit] = []
+        repeat {
+            gallery = try search(" gallery864 ")
+            if gallery.count == 2 { break }
+            Thread.sleep(forTimeInterval: 0.25)
+        } while Date() < folderDeadline
+        precondition(gallery.map(\.kind) == [.name, .content])
+        precondition(gallery.first?.symbol == "folder" && gallery.first?.url?.path == folder.path)
+        let prefix = try search("GALLERY86", contents: false)
+        precondition(prefix.map(\.id) == [folder.path])
+        print("iCloud-style folder names, paths and ranking before content matches passed")
         let names = try search("studio", contents: false)
         precondition(names.map(\.title) == ["Studio.txt"])
         let literal = try search("invoice")

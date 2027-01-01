@@ -2,6 +2,31 @@ import Foundation
 import CoreServices
 import NaturalLanguage
 
+enum FileSearchLocations {
+    static let drive = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+
+    static var protectedFolders: [URL] {
+        let local: [FileManager.SearchPathDirectory] = [.desktopDirectory, .documentDirectory, .downloadsDirectory]
+        return [drive] + local.compactMap { FileManager.default.urls(for: $0, in: .userDomainMask).first }
+    }
+
+    // Spotlight silently omits protected folders from a home-wide query.
+    // Opening just the directory lets macOS ask for access without reading files.
+    static func requestAccess(to directory: URL) -> Bool {
+        guard let handle = opendir(directory.path) else { return false }
+        closedir(handle)
+        return true
+    }
+
+    static func displayPath(_ parent: String) -> String {
+        let path = drive.path
+        if parent == path { return "iCloud Drive" }
+        if parent.hasPrefix(path + "/") { return "iCloud Drive" + parent.dropFirst(path.count) }
+        return (parent as NSString).abbreviatingWithTildeInPath
+    }
+}
+
 struct SearchHit: Identifiable, Equatable {
     enum Kind: String { case name = "", recent = "Recent", content = "Contents", related = "Related", snippet = "Snippet" }
     let id: String
@@ -16,7 +41,7 @@ struct SearchHit: Identifiable, Equatable {
         id = file.path
         url = file
         title = file.lastPathComponent
-        detail = (file.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
+        detail = FileSearchLocations.displayPath(file.deletingLastPathComponent().path)
         self.kind = kind
         if folder { symbol = "folder"; return }
         switch file.pathExtension.lowercased() {

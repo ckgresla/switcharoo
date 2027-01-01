@@ -12,7 +12,7 @@ enum SearchSource: String, CaseIterable, Codable, Identifiable {
         case .layouts: return "Saved layouts"
         case .links: return "Web addresses"
         case .google: return "Google lookups"
-        case .tools: return "Timers and dictation"
+        case .tools: return "Timers, dictation and system appearance"
         default: return rawValue.capitalized
         }
     }

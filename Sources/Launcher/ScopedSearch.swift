@@ -17,6 +17,36 @@ final class ScopedSearch: ObservableObject {
         return q
     }()
 
+    private var searchingFiles = false
+    private var pendingFolders: [URL]
+    private var requestingAccess = false
+
+    init(folders: [URL] = FileSearchLocations.protectedFolders) {
+        pendingFolders = folders
+    }
+
+    // Only real Files sessions ask for access. Never block Spotlight on an
+    // unanswered prompt. A grant refreshes the latest query, even mid-typing.
+    private func requestNextFolder() {
+        guard searchingFiles, !requestingAccess, !pendingFolders.isEmpty else { return }
+        requestingAccess = true
+        let folder = pendingFolders.removeFirst()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let granted = FileSearchLocations.requestAccess(to: folder)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.requestingAccess = false
+                guard self.searchingFiles, let text = self.query else { return }
+                if granted && self.debounce == nil {
+                    self.generation &+= 1
+                    self.queue.cancelAllOperations()
+                    self.searchFiles(text, refreshing: true)
+                }
+                self.requestNextFolder()
+            }
+        }
+    }
+
     private var resumeID: String?
     func stop(remember: Bool = false) {
         resumeID = remember && hits.indices.contains(selection) ? hits[selection].id : nil
@@ -25,6 +55,7 @@ final class ScopedSearch: ObservableObject {
         debounce = nil
         queue.cancelAllOperations()
         query = nil
+        searchingFiles = false
         hits = []
         selection = 0
         issue = ""
@@ -46,6 +77,12 @@ final class ScopedSearch: ObservableObject {
             apply(matches, done: true)
             return
         }
+        searchingFiles = true
+        searchFiles(text, refreshing: false)
+        requestNextFolder()
+    }
+
+    private func searchFiles(_ text: String, refreshing: Bool) {
         let contents = Workspace.shared.config.fileContents != false
         let semantic = Workspace.shared.config.relatedFiles != false
         busy = true
@@ -58,6 +95,14 @@ final class ScopedSearch: ObservableObject {
                                               cancelled: { job.isCancelled }) { items, done in
                     DispatchQueue.main.async {
                         guard let self, self.generation == ticket else { return }
+                        if refreshing {
+                            guard done else { return }
+                            if self.selection > 0, self.hits.indices.contains(self.selection) {
+                                self.resumeID = self.hits[self.selection].id
+                            }
+                            self.selection = 0
+                            self.issue = ""
+                        }
                         self.apply(items, done: done)
                     }
                 }

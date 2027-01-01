@@ -27,6 +27,7 @@ struct LauncherResult: Identifiable {
         case snippet(UUID)
         case openURL(URL)
         case application(LaunchableApplication)
+        case toggleSystemAppearance
         case route(LauncherRoute)
     }
     var id: String
@@ -275,7 +276,7 @@ final class LauncherModel: ObservableObject {
     @Published var usage: LauncherUsage = {
         var stored = launcherPreferences.usage
         stored.pinned.removeAll {
-            ["calculator-history", "calculator-settings", "window-controls", "system-appearance"].contains($0)
+            ["calculator-history", "calculator-settings", "window-controls"].contains($0)
                 || $0.hasPrefix("appearance:") || $0.hasPrefix("command:") || $0.hasPrefix("scene:")
         }
         return stored
@@ -365,6 +366,10 @@ final class LauncherModel: ObservableObject {
             .init(
                 id: "timers", title: "Timers", detail: "Timer", symbol: "timer", keywords: "countdown focus",
                 action: .route(.timers)),
+            .init(
+                id: "system-appearance", title: "Toggle System Appearance", detail: "macOS",
+                symbol: "circle.lefthalf.filled", keywords: "light mode dark mode theme switch",
+                action: .toggleSystemAppearance),
             .init(
                 id: "settings", title: "Switcharoo Settings", detail: "Settings", symbol: "gearshape",
                 keywords: "preferences", action: .route(.settings)),
@@ -519,6 +524,14 @@ final class LauncherModel: ObservableObject {
             saveUsage()
         }
         switch result.action {
+        case .toggleSystemAppearance:
+            guard let system = SystemAppearance.current else {
+                message = "This version of macOS doesn’t support switching appearance from Switcharoo."
+                return
+            }
+            system.toggle()
+            complete()
+            LauncherController.shared.dismiss(restoreFocus: true)
         case .snippet(let id):
             if let item = Workspace.shared.snippets.first(where: { $0.id == id }) {
                 TextDelivery.copy(item.text)

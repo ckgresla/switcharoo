@@ -61,6 +61,7 @@ struct LauncherItemAction: Identifiable {
         case .snippet: title = "Copy Snippet"
         case .openURL: title = "Open URL"
         case .application: title = "Open Application"
+        case .toggleSystemAppearance: title = "Toggle Appearance"
         case .route: title = "Open"
         }
         var actions: [Self] = [

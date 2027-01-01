@@ -7,7 +7,7 @@ enum LauncherDiagnostics {
     static let exampleFiles: [SearchHit] = {
         let home = FileManager.default.homeDirectoryForCurrentUser
         return [("Documents/Design/Studio lighting.pdf", SearchHit.Kind.name),
-                ("Documents/Design/Studio references", .name),
+                ("Library/Mobile Documents/com~apple~CloudDocs/Design/Studio references", .name),
                 ("Downloads/Studio floor plan.png", .name),
                 ("Documents/Projects/Field notes.md", .content),
                 ("Documents/Spaces/Workshop layout.pdf", .related)]
@@ -89,6 +89,8 @@ enum LauncherDiagnostics {
                 model.navigate(.search)
                 model.query = "sin(x)"
                 await capture("inline-graph", 416)
+                model.query = "toggle system appearance"
+                await capture("toggle-system", LauncherPlacement.barSize.height + 112)
                 model.query = "what in tarnation"
                 await capture("free-text", LauncherPlacement.barSize.height + 112)
                 precondition(model.composerIntent(calculator, apps: ApplicationCatalog.shared.applications) == .freeText)

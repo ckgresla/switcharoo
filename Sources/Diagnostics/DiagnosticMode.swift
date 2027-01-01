@@ -24,6 +24,26 @@ extension App {
             DispatchQueue.main.asyncAfter(deadline: .now() + 5) { listener.stop(); exit(2) }
             return true
         }
+        if let flag = CommandLine.arguments.firstIndex(of: "--folder-check") {
+            guard flag + 1 < CommandLine.arguments.count else { exit(2) }
+            let name = CommandLine.arguments[flag + 1]
+            let search = ScopedSearch(folders: []) // Check existing access without new prompts.
+            search.update(name, scope: .files)
+            Task { @MainActor in
+                let deadline = Date().addingTimeInterval(15)
+                while search.busy && Date() < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+                let matches = search.hits.filter {
+                    $0.symbol == "folder" && $0.title.caseInsensitiveCompare(name) == .orderedSame
+                }
+                print("Files results:", search.hits.count, "exact folders:", matches.count,
+                      "completed:", !search.busy, "error:", search.issue)
+                guard !search.busy, search.issue.isEmpty, let first = matches.first,
+                      first == search.hits.first, Set(search.hits.map(\.id)).count == search.hits.count else { exit(1) }
+                print("Exact folder ranked first, unique results")
+                exit(0)
+            }
+            return true
+        }
         if CommandLine.arguments.contains("--workspace-checks") {
             workspaceChecks()
             return true

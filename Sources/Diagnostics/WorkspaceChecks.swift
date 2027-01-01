@@ -234,9 +234,21 @@ extension App {
         model.resetBrowsing()
         precondition(!model.showingCommands)
         let catalogIDs = Set(matches("").map(\.id))
-        precondition(catalogIDs == ["timers", "dictation", "settings", "calculator", "snippets", "app:/Demo.app"])
+        precondition(catalogIDs == ["timers", "dictation", "settings", "calculator", "snippets", "system-appearance", "app:/Demo.app"])
         precondition(matches("My Schedule").isEmpty && !store.config.visibleMenu.contains(.schedule))
-        precondition(matches("appearance").isEmpty && matches("left half").isEmpty)
+        for query in ["appearance", "toggle system appearance", "dark mode", "light mode", "toggle appearance"] {
+            let results = matches(query)
+            precondition(results.map(\.id) == ["system-appearance"])
+            guard case .toggleSystemAppearance = results[0].action else { fatalError("Wrong appearance action") }
+            precondition(LauncherItemAction.actions(for: results[0], model: model).first?.title == "Toggle Appearance")
+        }
+        var dark = false
+        let theme = SystemAppearance(isDark: { dark }, setDark: { dark = $0 })
+        theme.toggle()
+        precondition(dark)
+        theme.toggle()
+        precondition(!dark && matches("left half").isEmpty)
+        print("System appearance command and light/dark round trip passed with a simulated session")
         precondition(!LauncherItemAction.actions(for: LauncherModel.barContext, model: model).contains { $0.id == "appearance" })
         let json = """
         {"SPBluetoothDataType":[{"device_connected":[{"Mouse":{"device_batteryLevelMain":"87%"}},
