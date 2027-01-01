@@ -79,6 +79,9 @@ enum LauncherDiagnostics {
                 model.navigate(.search)
                 model.query = "sin(x)"
                 await capture("inline-graph", 416)
+                model.query = "what in tarnation"
+                await capture("free-text", LauncherPlacement.barSize.height + 112)
+                precondition(model.composerIntent(calculator, apps: ApplicationCatalog.shared.applications) == .freeText)
                 model.query = ""
                 Workspace.shared.edit { $0.motion = .smooth }
                 model.navigate(.settings)

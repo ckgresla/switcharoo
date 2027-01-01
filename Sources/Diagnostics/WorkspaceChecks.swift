@@ -223,6 +223,20 @@ extension App {
         store.edit { $0.sources = SearchSource.allCases }
         precondition(model.calculatorQuery == "123+456")
         let calculator = CalculatorModel()
+        func composer(_ text: String) -> LauncherModel.Intent {
+            model.updateQuery(text)
+            return model.composerIntent(calculator, apps: [app])
+        }
+        precondition(composer("") == .search && composer("  ") == .search)
+        precondition(composer("Demo") == .search && composer("Timers") == .search)
+        store.edit { $0.sources = [.snippets] }
+        precondition(composer("what in tarnation") == .freeText)
+        precondition(model.searchHeight(calculator, count: 0) == 112 && !model.staged)
+        store.edit { $0.sources = [] }
+        precondition(composer("what in tarnation") == .search)
+        store.edit { $0.sources = SearchSource.allCases }
+        precondition(composer("https://example.com") == .web && composer("now") == .calculator)
+        print("Launcher distinguishes free text, search results, links and calculator input")
         model.query = " now "
         calculator.update(model.calculatorQuery)
         precondition(calculator.canCopy && model.isNow && model.intent(answer: true) == .calculator)

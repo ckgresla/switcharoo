@@ -111,7 +111,18 @@ final class LauncherModel: ObservableObject {
         if lookupCache.query != query { lookupCache = (query, GoogleLookup.parse(query)) }
         return lookupCache.result
     }
-    enum Intent { case search, calculator, document, web, google }
+    enum Intent { case search, calculator, document, freeText, web, google }
+
+    /// Unmatched, typed text keeps its snippet row. Only a staged document
+    /// opens in the reader and replaces the results area.
+    func composerIntent(_ calculator: CalculatorModel, apps: [LaunchableApplication]) -> Intent {
+        let mode = intent(answer: calculator.hasContent)
+        guard mode == .search, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              Workspace.shared.config.sources.contains(.snippets), results(apps: apps).isEmpty,
+              searchHeight(calculator, count: 0) > 0 else { return mode }
+        return .freeText
+    }
+
     func intent(answer: Bool) -> Intent {
         if staged { return .document }
         let sources = Workspace.shared.config.sources
@@ -132,7 +143,7 @@ final class LauncherModel: ObservableObject {
         switch intent(answer: calculator.hasContent) {
         case .document, .web, .google: return true
         case .calculator: return isNow || TemporalInput.isClock(calculator.evaluatedQuery)
-        case .search: return false
+        case .search, .freeText: return false
         }
     }
     func searchHeight(_ calculator: CalculatorModel, count: Int) -> CGFloat {

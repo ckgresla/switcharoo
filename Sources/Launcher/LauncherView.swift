@@ -240,17 +240,17 @@ struct LauncherView: View {
     private var pinnedItems: [LauncherResult] {
         model.quickResults(apps: catalog.applications)
     }
-    private var mode: LauncherModel.Intent { model.intent(answer: calculator.hasContent) }
-    private var modeName: String {
+    private func modeName(_ mode: LauncherModel.Intent) -> String {
         switch mode {
         case .google: return model.lookup?.service ?? "Google"
         case .search: return "Browse commands"
         case .calculator: return "Calculator"
         case .document: return "Open text"
+        case .freeText: return "Create snippet"
         case .web: return "Open in browser"
         }
     }
-    @ViewBuilder private var indicator: some View {
+    @ViewBuilder private func indicator(_ mode: LauncherModel.Intent) -> some View {
         if mode == .google, let lookup = model.lookup {
             Image(systemName: lookup.category.icon).font(.system(size: 21))
         } else {
@@ -259,7 +259,9 @@ struct LauncherView: View {
     }
     private var motionFeedback: Animation? { PanelMotion.current.feedback }
     private var composer: some View {
-        HStack(spacing: 12) {
+        let mode = model.composerIntent(calculator, apps: catalog.applications)
+        let modeName = modeName(mode)
+        return HStack(spacing: 12) {
             Button {
                 if mode == .search {
                     model.showingCommands.toggle()
@@ -270,7 +272,7 @@ struct LauncherView: View {
                     chooseSelected()
                 }
             } label: {
-                indicator.id(mode).transition(.opacity).frame(width: 30, height: 34)
+                indicator(mode).id(mode).transition(.opacity).frame(width: 30, height: 34)
                     .foregroundStyle(.primary.opacity(0.72))
                     .animation(motionFeedback, value: mode)
             }.buttonStyle(LauncherHoverStyle()).help(modeName).accessibilityLabel(modeName)
@@ -363,6 +365,7 @@ struct LauncherView: View {
         LauncherController.shared.dismiss(restoreFocus: true)
     }
     private func chooseSelected() {
+        let mode = model.intent(answer: calculator.hasContent)
         if model.staged || mode == .web || mode == .google, let item = results.first {
             model.choose(item)
             return

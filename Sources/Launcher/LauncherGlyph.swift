@@ -7,7 +7,7 @@ struct LauncherGlyph: View {
         switch mode {
         case .search: return "magnifyingglass"
         case .calculator: return "plus.forwardslash.minus"
-        case .document: return "text.alignleft"
+        case .document, .freeText: return "text.alignleft"
         case .web, .google: return "globe"
         }
     }
