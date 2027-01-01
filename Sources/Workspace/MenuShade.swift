@@ -7,7 +7,7 @@ final class MenuShade: NSObject, ObservableObject {
     static let shared = MenuShade()
     @Published private(set) var collapsed = false
     @Published private(set) var message = ""
-    private var arrow: NSStatusItem?
+    private var pouch: NSStatusItem?
     private var capture: CaptureActivityMonitoring?
     private let bridge: NativeVisibilityProviding
     private var assertion: NativeVisibilityAssertion?
@@ -24,28 +24,29 @@ final class MenuShade: NSObject, ObservableObject {
 
     func configure(enabled: Bool) {
         guard enabled else {
-            if let arrow {
+            if let pouch {
                 showAll()
-                NSStatusBar.system.removeStatusItem(arrow)
-                self.arrow = nil
+                NSStatusBar.system.removeStatusItem(pouch)
+                self.pouch = nil
             }
             capture = nil
             return
         }
-        guard arrow == nil else { return }
+        guard pouch == nil else { return }
         let control = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         control.autosaveName = "SwitcharooHiddenBar"
         control.button?.target = self
         control.button?.action = #selector(toggle)
-        arrow = control
+        pouch = control
         updateIcon()
     }
 
     private func updateIcon() {
-        let label = collapsed || pending ? "Show all menu bar icons" : "Hide icons to the left · ⌘-drag to arrange"
-        arrow?.button?.image = NSImage(systemSymbolName: collapsed || pending ? "chevron.left" : "chevron.right",
-                                     accessibilityDescription: label)
-        arrow?.button?.toolTip = message.isEmpty ? label : message
+        guard let button = pouch?.button else { return }
+        let image = collapsed || pending ? ScoutPouch.full : ScoutPouch.empty
+        button.image = image
+        let hint = collapsed || pending ? "" : " · ⌘-drag to arrange"
+        button.toolTip = message.isEmpty ? (image.accessibilityDescription ?? "Hidden Bar") + hint : message
     }
 
     @objc func showAll() {
@@ -65,7 +66,7 @@ final class MenuShade: NSObject, ObservableObject {
         showAll()
         message = reason
         updateIcon()
-        if let button = arrow?.button {
+        if let button = pouch?.button {
             let notice = NSPopover()
             let controller = NSViewController()
             let label = NSTextField(wrappingLabelWithString: reason)
@@ -113,7 +114,7 @@ final class MenuShade: NSObject, ObservableObject {
             unavailable("Allow Switcharoo in Privacy & Security → Accessibility to read menu bar positions.")
             return
         }
-        guard let window = arrow?.button?.window, let screen = window.screen,
+        guard let window = pouch?.button?.window, let screen = window.screen,
               screen.frame.contains(CGPoint(x: window.frame.midX, y: window.frame.midY)) else {
             unavailable("Show the menu bar and try again."); return
         }
@@ -137,7 +138,7 @@ final class MenuShade: NSObject, ObservableObject {
             DispatchQueue.main.async { [weak self] in
                 guard let self, ticket == self.revision else { return }
                 guard !hidden.isEmpty else {
-                    self.unavailable("⌘-drag an app icon to the left of the chevron, then click the chevron to hide it.")
+                    self.unavailable("⌘-drag an app icon to the left of the pouch, then click the pouch to hide it.")
                     return
                 }
                 self.apply(hidden: hidden, owners: Set(coordinates.keys))

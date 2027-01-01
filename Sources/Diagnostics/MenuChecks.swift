@@ -20,6 +20,16 @@ private final class TestVisibility: NativeVisibilityProviding {
 }
 extension App {
     func checkMenuRecovery() {
+        for image in [ScoutPouch.empty, ScoutPouch.full] {
+            precondition(image.isTemplate && image.size == NSSize(width: 18, height: 18))
+            let pixels = NSBitmapImageRep(data: image.tiffRepresentation!)!
+            let center = pixels.colorAt(x: pixels.pixelsWide / 2, y: pixels.pixelsHigh / 2)!
+            precondition((center.alphaComponent > 0.5) == (image === ScoutPouch.full))
+            // The pouch and its gathered top must meet without a transparent row.
+            for y in (pixels.pixelsHigh / 8)..<(pixels.pixelsHigh * 7 / 8) {
+                precondition((0..<pixels.pixelsWide).contains { pixels.colorAt(x: $0, y: y)!.alphaComponent > 0.4 })
+            }
+        }
         let hidden = MenuShade.hiddenIDs(["left": [10, 20], "mixed": [15, 120], "right": [300], "missing": [],
                                         "systems.wafer.switcharoo": [30], "com.apple.controlcenter": [40]],
                                        boundary: 100, screen: CGRect(x: 0, y: 0, width: 500, height: 400))

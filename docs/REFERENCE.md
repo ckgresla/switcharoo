@@ -38,7 +38,7 @@ Choose **Restart Switcharoo** from the two-window menu bar icon to relaunch. A b
 
 ## Hidden Bar
 
-Enable **Settings · Menu bar · Hidden Bar** (workspace key `hiddenBar`) on macOS 27 with the app in Applications and Accessibility enabled. Start with the bar expanded. Hold ⌘ and drag the chevron between the icons you want to hide on the left and keep on the right. Click the chevron to collapse or expand. **Show All Menu Bar Icons** is also in Switcharoo’s menu and Settings. Run one menu bar organizer at a time.
+Enable **Settings · Menu bar · Hidden Bar** (workspace key `hiddenBar`) on macOS 27 with the app in Applications and Accessibility enabled. Start with the bar expanded. Hold ⌘ and drag the pouch between the icons you want to hide on the left and keep on the right. Click the pouch to hide or show icons. It fills when icons are hidden. The separate Switcharoo icon keeps the Restart menu available. **Show All Menu Bar Icons** is also in Switcharoo’s menu and Settings. Run one menu bar organizer at a time.
 
 Switcharoo reads icon positions through Accessibility. macOS groups icons by app, so a visible icon keeps the same app’s other icons visible. System controls and Switcharoo stay available. Collapse uses Hidden Bar’s private macOS 27 menu visibility interface, which can be unavailable on future releases or hide apps running outside Applications. Switcharoo releases the restriction on exit, when a microphone or camera becomes active, when the pointer moves to the clock area or when an app launches. Access to the clock or a capture label can briefly be affected while the bar expands.
 
