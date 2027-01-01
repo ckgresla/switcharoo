@@ -205,7 +205,7 @@ extension WindowDiagnostics {
                 guard let data = try? Data(contentsOf: state),
                     let fixture = try? JSONDecoder().decode([String: Double].self, from: data),
                     fixture["pid"] == Double(pid), fixture["fullscreen"] == 1,
-                    let id = fixture["id"],
+                    let id = fixture["id"], let library = fixture["library"], library > 0,
                     NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
                         == "systems.wafer.switcharoo.fixture"
                 else { continue }
@@ -213,7 +213,11 @@ extension WindowDiagnostics {
                 try? await Task.sleep(nanoseconds: 150_000_000)
                 let start = CACurrentMediaTime()
                 let rows = listWindows().filter { $0.pid == pid }
-                let match = rows.contains { $0.windowID == CGWindowID(id) }
+                func hasPair(_ records: [WindowRecord]) -> Bool {
+                    let targets = records.filter { $0.pid == pid }
+                    return targets.count == 2 && Set(targets.map(\.windowID)) == [CGWindowID(id), CGWindowID(library)]
+                }
+                let match = hasPair(rows)
                 report = [
                     "passed": match, "appFound": !rows.isEmpty, "exactWindow": match,
                     "trusted": AXIsProcessTrusted(), "milliseconds": 1000 * (CACurrentMediaTime() - start),
@@ -230,7 +234,8 @@ extension WindowDiagnostics {
                     }
                     WindowIndex.shared.refresh(only: pid)
                     try? await Task.sleep(nanoseconds: 200_000_000)
-                    let otherSpace = listWindows().contains { $0.pid == pid && $0.windowID == CGWindowID(id) }
+                    let otherSpace = hasPair(listWindows())
+                    report["bothWindows"] = otherSpace
                     report["offSpace"] = !onCurrentSpace
                     report["availableAfterSwitch"] = otherSpace
                     report["passed"] = !onCurrentSpace && otherSpace
@@ -272,6 +277,12 @@ extension WindowDiagnostics {
                 let groups = Dictionary(grouping: records, by: \.pid)
                 for app in expected where !app.isTerminated {
                     precondition(groups[app.processIdentifier] != nil, "Missing running app")
+                }
+                if let i = CommandLine.arguments.firstIndex(of: "--expect-windows") {
+                    let ids = CommandLine.arguments.dropFirst(i + 1).compactMap { CGWindowID($0) }
+                    precondition(!ids.isEmpty && groups.values.contains { group in
+                        Set(group.map(\.windowID)) == Set(ids) && group.allSatisfy { !$0.title.isEmpty }
+                    }, "Expected titled sibling windows missing")
                 }
                 for group in groups.values {
                     precondition(Set(group.map(\.windowID)).count == group.count, "Duplicate window")

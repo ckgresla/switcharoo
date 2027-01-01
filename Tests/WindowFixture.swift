@@ -2,6 +2,7 @@ import AppKit
 
 final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var window: NSWindow!
+    var library: NSWindow?
     var timer: Timer?
     let fullscreen = CommandLine.arguments.contains("--fullscreen")
     var entered = false
@@ -20,6 +21,13 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.contentView?.addSubview(label)
         window.delegate = self
         window.collectionBehavior = [.fullScreenPrimary]
+        if fullscreen {
+            let sibling = NSWindow(contentRect: .init(x: 100, y: 120, width: 480, height: 320),
+                                   styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+            sibling.title = "Switcharoo — library"
+            sibling.orderFront(nil)
+            library = sibling
+        }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         if fullscreen {
@@ -35,6 +43,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let frame = window.frame
         let top = NSScreen.screens.first?.frame.maxY ?? 0
         let data: [String: Any] = [
+            "library": library?.windowNumber ?? 0,
             "fullscreen": entered ? 1 : 0, "id": window.windowNumber,
             "pid": ProcessInfo.processInfo.processIdentifier, "x": frame.minX, "y": top - frame.maxY,
             "width": frame.width, "height": frame.height, "updated": Date().timeIntervalSince1970,

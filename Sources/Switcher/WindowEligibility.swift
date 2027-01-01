@@ -12,7 +12,7 @@ enum WindowEligibility {
     }
     // AX may only expose a dialog (including the main window in some
     // browsers), while WindowServer also lists shadows and backing surfaces.
-    // Pick a single provisional target per app, independent of snapshot age.
+    // Keep fullscreen documents separate from the provisional desktop target.
     struct Candidate {
         let id: UInt32
         let size: CGSize
@@ -26,6 +26,12 @@ enum WindowEligibility {
                 && size.width.isFinite && size.height.isFinite
         }
 
+        var isFullscreenDocument: Bool { eligible && fillsDisplay && hasTitle }
+
+        func allowDesktopFallback(hasDesktop: Bool, hasFullscreen: Bool) -> Bool {
+            eligible && !hasDesktop && (!hasFullscreen || hasTitle)
+        }
+
         func preferred(over prior: Candidate?) -> Bool {
             guard eligible else { return false }
             guard let prior else { return true }
@@ -35,6 +41,14 @@ enum WindowEligibility {
             // Preserve WindowServer order for equally credible candidates.
             return !hasTitle && size.width * size.height > prior.size.width * prior.size.height
         }
+    }
+
+    static func menuTitle(for title: String, unresolved: [String], available: [String]) -> String? {
+        // WindowServer can withhold names. Infer only a single unmatched pair.
+        if title.isEmpty { return unresolved.count == 1 && available.count == 1 ? available.first : nil }
+        guard unresolved.filter({ $0 == title }).count == 1,
+              available.filter({ $0 == title }).count == 1 else { return nil }
+        return title
     }
 
     static func switchableDialog(subrole: String?, main: Bool, hasTitle: Bool, hasControls: Bool) -> Bool {

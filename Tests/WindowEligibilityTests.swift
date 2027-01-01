@@ -47,6 +47,19 @@ import Foundation
         precondition(pick([auxiliary, otherSpace, fullscreen]) == 3)
         precondition(pick([fullscreen, visible, auxiliary]) == 4)
         precondition(pick([auxiliary, candidate(7, normal, false, false)]) == 7)
+        // One process, two Spaces. The reader must not suppress its library
+        // and the library must not consume the fullscreen candidate.
+        precondition(fullscreen.isFullscreenDocument)
+        precondition(!visible.isFullscreenDocument)
+        precondition(!candidate(8, fullscreen.size, true, false, 0).isFullscreenDocument)
+        precondition(visible.allowDesktopFallback(hasDesktop: false, hasFullscreen: true))
+        precondition(!auxiliary.allowDesktopFallback(hasDesktop: false, hasFullscreen: true))
+        precondition(!visible.allowDesktopFallback(hasDesktop: true, hasFullscreen: true))
+        precondition(WindowEligibility.menuTitle(for: "", unresolved: [""], available: ["Reader"]) == "Reader")
+        precondition(WindowEligibility.menuTitle(for: "", unresolved: ["", ""], available: ["Reader"]) == nil)
+        precondition(WindowEligibility.menuTitle(for: "", unresolved: [""], available: ["A","B"]) == nil)
+        precondition(WindowEligibility.menuTitle(for: "A", unresolved: ["A"], available: ["A","A"]) == nil)
+        precondition(WindowEligibility.menuTitle(for: "B", unresolved: ["A","B"], available: ["B","A"]) == "B")
         print("Window eligibility passed (main dialogs, fullscreen, other Spaces, auxiliaries, unnamed documents)")
     }
 }
