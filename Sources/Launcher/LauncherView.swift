@@ -37,17 +37,11 @@ struct LauncherView: View {
                 }
                 switch model.route {
                 case .search:
-                    // The results footer can be taller than the available space
-                    // during a resize. Never let its minimum size move the field
-                    // or grow the rounded background beyond the window.
-                    GeometryReader { bounds in
-                        let bar = LauncherPlacement.barSize.height
-                        let remaining = max(0, bounds.size.height - bar)
-                        VStack(spacing: 0) {
-                            if model.expandsUpward { resultSpace(remaining) }
-                            composer
-                            if !model.expandsUpward { resultSpace(remaining) }
-                        }
+                    if let item = model.actionItem {
+                        LauncherActionsPage(item: item, model: model, catalog: catalog)
+                            .id(item.id).transition(motion.transition)
+                    } else {
+                        searchPanel.transition(motion.transition)
                     }
                 case .explorer:
                     if let explorer = model.explorer {
@@ -86,6 +80,7 @@ struct LauncherView: View {
         }
         .tint(ToolStyle.accent(scheme))
         .animation(motion.animation, value: model.route)
+        .animation(motion.animation, value: model.actionItem?.id)
         .animation(motion.animation, value: model.editingLayout)
         .animation(motion.animation, value: calculator.plotting)
         .animation(motion.animation, value: model.showingCommands)
@@ -122,9 +117,19 @@ struct LauncherView: View {
         } message: {
             Text(model.message)
         }
-        .popover(item: $model.actionItem, arrowEdge: .bottom) { item in
-            LauncherActionsPopover(item: item, model: model)
-                .onDisappear { model.focusGeneration += 1 }
+    }
+    private var searchPanel: some View {
+        // The results footer can be taller than the available space
+        // during a resize. Never let its minimum size move the field
+        // or grow the rounded background beyond the window.
+        GeometryReader { bounds in
+            let bar = LauncherPlacement.barSize.height
+            let remaining = max(0, bounds.size.height - bar)
+            VStack(spacing: 0) {
+                if model.expandsUpward { resultSpace(remaining) }
+                composer
+                if !model.expandsUpward { resultSpace(remaining) }
+            }
         }
     }
     private func updateSearch() {
@@ -175,16 +180,10 @@ struct LauncherView: View {
                 width: size, height: size)
         }
     }
-    @ViewBuilder private func pinAction(_ result: LauncherResult) -> some View {
-        if case .openURL = result.action {
-            EmptyView()
-        } else if case .route(.reader) = result.action {
-            EmptyView()
-        } else if model.usage.pinned.contains(result.id) {
-            Button("Unpin from bar") { model.togglePin(result.id) }
-        } else {
-            Button(model.usage.pinned.count < 3 ? "Pin to bar" : "3 items pinned") { model.togglePin(result.id) }
-                .disabled(model.usage.pinned.count >= 3)
+    @ViewBuilder private func resultActions(_ result: LauncherResult) -> some View {
+        ForEach(LauncherItemAction.rankingActions(for: result, model: model)) { action in
+            Button(action: action.run) { Label(action.title, systemImage: action.symbol) }
+                .disabled(!action.enabled)
         }
     }
     private var resultList: some View {
@@ -201,10 +200,6 @@ struct LauncherView: View {
                                     resultIcon(result, size: 20)
                                     Text(result.title).font(SwitcharooTypography.ui(size: 14)).lineLimit(1)
                                     Spacer()
-                                    if model.usage.pinned.contains(result.id) {
-                                        Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(
-                                            .secondary)
-                                    }
                                     Text(result.detail).font(SwitcharooTypography.ui(size: 12)).foregroundStyle(
                                         ToolStyle.secondary(scheme)
                                     ).lineLimit(1).truncationMode(.middle)
@@ -214,7 +209,7 @@ struct LauncherView: View {
                                         in: RoundedRectangle(cornerRadius: 10)
                                     ).contentShape(Rectangle())
                             }.buttonStyle(LauncherHoverStyle(horizontal: 0, vertical: 0, radius: 10)).id(result.id)
-                                .contextMenu { pinAction(result) }
+                                .contextMenu { resultActions(result) }
                         }
                         if results.isEmpty && !workspace.config.sources.contains(.snippets) {
                             Text("No results").foregroundStyle(.secondary).frame(height: 38)
@@ -232,6 +227,8 @@ struct LauncherView: View {
                             }.buttonStyle(LauncherHoverStyle()).disabled(model.query.isEmpty || calculator.pending)
                         }
                     }.padding(.horizontal, 10)
+                }.onChange(of: model.usage) { _, _ in
+                    if let first = results.first { proxy.scrollTo(first.id, anchor: model.expandsUpward ? .bottom : .top) }
                 }.onChange(of: model.selectedID) { _, id in proxy.scrollTo(id) }
                     .onAppear { proxy.scrollTo(model.selectedID, anchor: model.expandsUpward ? .bottom : .top) }
                     // Keep this outside the scrolling content: scrollTo must not remove the inset.
@@ -257,9 +254,6 @@ struct LauncherView: View {
             return workspace.config.sources.contains(.snippets) ? "Create Snippet" : "No results"
         }
         return LauncherItemAction.actions(for: item, model: model).first?.title ?? "Open"
-    }
-    private var pinnedItems: [LauncherResult] {
-        model.quickResults(apps: catalog.applications)
     }
     private func modeName(_ mode: LauncherModel.Intent) -> String {
         switch mode {
@@ -311,12 +305,8 @@ struct LauncherView: View {
                         model.navigate(.settings)
                         model.openSection("Layout")
                     }
-                    Button("Pin an item") { model.showingPinPicker = true }
+                    Button("Manage Favorites") { model.actionItem = LauncherModel.favoritesContext }
                     Button("Settings") { model.navigate(.settings) }
-                }
-                .popover(isPresented: $model.showingPinPicker, arrowEdge: .bottom) {
-                    LauncherPinPicker(model: model, catalog: catalog)
-                        .onDisappear { model.focusGeneration += 1 }
                 }
             VStack(spacing: 0) {
                 LauncherDragArea()
@@ -343,7 +333,8 @@ struct LauncherView: View {
                         } else {
                             chooseSelected()
                         }
-                    }, escape: exitSearch, cycle: { model.cycleScope($0) }, scope: model.scope
+                    }, escape: exitSearch, cycle: { model.cycleScope($0) }, scope: model.scope,
+                    isCurrent: { model.route == .search && model.actionItem == nil }
                 ).frame(height: SwitcharooSearchMetrics.fieldHeight)
                 LauncherDragArea()
             }
@@ -385,15 +376,6 @@ struct LauncherView: View {
                 }.buttonStyle(LauncherHoverStyle())
                     .help("Search " + (workspace.config.launcherScopes.dropFirst().first?.rawValue ?? "") + " · Tab")
             } else if model.query.isEmpty {
-                ForEach(pinnedItems) { result in
-                    Button {
-                        model.choose(result)
-                    } label: {
-                        resultIcon(result, size: 19).frame(width: 26, height: 30)
-                    }
-                    .buttonStyle(LauncherHoverStyle()).help(result.title).accessibilityLabel(result.title)
-                    .contextMenu { pinAction(result) }
-                }
                 if workspace.config.showTimers == true {
                     ActiveTimerButton(model: preview ? LauncherDiagnostics.timers : .shared) { model.navigate(.timers) }
                 }

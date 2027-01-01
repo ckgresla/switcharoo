@@ -28,6 +28,13 @@ enum ScoutPouch {
                 bag.line(to: p(11.6, 5.3))
             }
             bag.stroke()
+            if filled {
+                // Leave the edges of the neck intact. The tie shows the bar through the template.
+                let tie = NSBezierPath(roundedRect: NSRect(x: 6.85, y: 4.65, width: 4.3, height: 1.3),
+                                       xRadius: 0.65, yRadius: 0.65)
+                NSGraphicsContext.current?.cgContext.setBlendMode(.clear)
+                tie.fill()
+            }
             return true
         }
         image.isTemplate = true

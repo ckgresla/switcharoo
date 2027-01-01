@@ -22,7 +22,6 @@ enum LauncherDiagnostics {
         CalculatorEngine.shared.prewarm()
         let model = LauncherModel()
         model.usage = LauncherUsage()
-        model.recentApps = []
         model.showingCommands = false
         let calculator = CalculatorModel()
         let panel = NSPanel(
@@ -143,7 +142,7 @@ enum LauncherDiagnostics {
                 NSApp.terminate(nil)
                 return
             }
-            model.usage.pinned = []
+            model.usage.favorites = []
             for corner in CornerStyle.allCases {
                 Workspace.shared.edit { $0.corners = corner }
                 await capture(corner.rawValue, 72)

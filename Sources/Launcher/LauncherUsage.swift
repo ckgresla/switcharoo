@@ -1,21 +1,30 @@
 import Foundation
 
 struct LauncherUsage: Codable, Equatable {
-    var pinned: [String] = []
+    // Preserve existing favorites and compatibility with previous installations.
+    private enum CodingKeys: String, CodingKey { case favorites = "pinned", counts, lastUsed }
+    var favorites: [String] = []
     var counts: [String: Int] = [:]
     var lastUsed: [String: Date] = [:]
     mutating func record(_ id: String, at date: Date = Date()) {
         counts[id] = min(counts[id, default: 0] + 1, 1_000_000_000)
         lastUsed[id] = date
     }
-    mutating func togglePin(_ id: String) {
-        if pinned.contains(id) { pinned.removeAll { $0 == id } } else if pinned.count < 3 { pinned.append(id) }
+    mutating func toggleFavorite(_ id: String) {
+        if favorites.contains(id) { favorites.removeAll { $0 == id } }
+        else { favorites.append(id) }
     }
-    func ranked(available: [String], fallback: [String]) -> [String] {
+    func hasRanking(_ id: String) -> Bool { counts[id] != nil || lastUsed[id] != nil }
+    mutating func resetRanking(_ id: String) {
+        counts[id] = nil
+        lastUsed[id] = nil
+    }
+    func ranked(available: [String]) -> [String] {
+        let priority = Dictionary(favorites.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: min)
         let original = Dictionary(available.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: min)
         return Array(Set(available)).sorted { a, b in
-            let pa = pinned.firstIndex(of: a) ?? Int.max
-            let pb = pinned.firstIndex(of: b) ?? Int.max
+            let pa = priority[a] ?? Int.max
+            let pb = priority[b] ?? Int.max
             if pa != pb { return pa < pb }
             if counts[a, default: 0] != counts[b, default: 0] {
                 return counts[a, default: 0] > counts[b, default: 0]
@@ -23,20 +32,8 @@ struct LauncherUsage: Codable, Equatable {
             if lastUsed[a, default: .distantPast] != lastUsed[b, default: .distantPast] {
                 return lastUsed[a, default: .distantPast] > lastUsed[b, default: .distantPast]
             }
-            let fa = fallback.firstIndex(of: a) ?? Int.max
-            let fb = fallback.firstIndex(of: b) ?? Int.max
-            if fa != fb { return fa < fb }
             return original[a, default: 0] < original[b, default: 0]
         }
-    }
-    func topThree(available: [String], fallback: [String]) -> [String] {
-        let valid = Set(available)
-        var result: [String] = []
-        func append(_ id: String) {
-            if result.count < 3, valid.contains(id), !result.contains(id) { result.append(id) }
-        }
-        pinned.forEach(append)
-        return result
     }
 }
 

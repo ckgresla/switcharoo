@@ -77,7 +77,7 @@ extension LauncherController {
         checks["compact actions have bar context"] = model.actionItem?.id == "launcher-bar"
         checks["bar actions do not open a hidden app"] =
             LauncherItemAction.actions(for: LauncherModel.barContext, model: model).map(\.id) == [
-                "browse", "add-pin", "settings",
+                "browse", "favorites", "settings",
             ]
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             app.show(startReversed: false)
@@ -314,7 +314,7 @@ extension LauncherController {
             else { return false }
             return panel.performKeyEquivalent(with: event)
         }
-        model.usage.pinned = []
+        model.usage.favorites = []
         model.saveUsage()
         model.showingCommands = false
         resize()
@@ -342,13 +342,13 @@ extension LauncherController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { capture("actions") }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
             self.model.actionItem = nil
-            observations["pinShortcutHandled"] = key("p", [.command, .shift])
-            observations["pinnedSelected"] = self.model.usage.pinned.contains(self.model.selectedID)
-            self.model.showingPinPicker = true
+            observations["favoriteShortcutHandled"] = key("p", [.command, .shift])
+            observations["favoriteSelected"] = self.model.usage.favorites.contains(self.model.selectedID)
+            self.model.actionItem = LauncherModel.favoritesContext
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { capture("pins") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { capture("favorites") }
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
-            self.model.showingPinPicker = false
+            self.model.actionItem = nil
             let saved = SwitcharooAppearance.saved
             SwitcharooAppearance.dark.apply()
             observations["darkApplied"] = Theme.isDark

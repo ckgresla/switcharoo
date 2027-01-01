@@ -500,8 +500,6 @@ struct SettingsHeader: View {
     let move: (Int) -> Void
     let submit: (NSEvent.ModifierFlags) -> Void
     var adjust: ((Int) -> Bool)? = nil
-    @State private var hoveringFilter = false
-    private var showFilter: Bool { hoveringFilter || model.filterPinned || !model.settingsFilter.isEmpty }
     var body: some View {
         HStack(spacing: 11) {
             Button(action: back) {
@@ -514,26 +512,8 @@ struct SettingsHeader: View {
             Text(model.settingsSection).lineLimit(1).font(.system(size: 16)).foregroundStyle(.secondary)
             LauncherDragArea().frame(minWidth: 12, maxWidth: .infinity, maxHeight: .infinity)
             if filtering {
-                HStack(spacing: 0) {
-                    Button {
-                        model.filterPinned = true
-                        model.focusGeneration += 1
-                    } label: {
-                        Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium))
-                            .frame(width: 34, height: 34)
-                    }.buttonStyle(.plain).keyboardShortcut("f").accessibilityLabel("Filter settings")
-                    // Keep the native editor mounted, even at rest. Typing, arrows
-                    // and Return must work before the pointer enters the toolbar.
-                    LauncherSearchField(
-                        text: $model.settingsFilter, focusGeneration: model.focusGeneration,
-                        move: move,
-                        submit: submit, escape: back, filtering: true, adjust: adjust
-                    ).frame(width: 126, height: 30).frame(width: showFilter ? 126 : 1, alignment: .leading)
-                        .clipped().opacity(showFilter ? 1 : 0).allowsHitTesting(showFilter)
-                }
-                .background(.primary.opacity(showFilter ? 0.055 : 0), in: Capsule())
-                .contentShape(Rectangle()).onHover { hoveringFilter = $0 }
-                .animation(PanelMotion.current.animation, value: showFilter)
+                LauncherFilter(model: model, text: $model.settingsFilter, pinned: $model.filterPinned,
+                               name: "settings", back: back, move: move, submit: submit, adjust: adjust)
             }
         }.padding(.leading, 16).padding(.trailing, 24).frame(height: 68)
     }

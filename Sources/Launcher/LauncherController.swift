@@ -100,11 +100,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
             self?.syncGuides()
         }
         calculator.didChange = { [weak self] in self?.resize() }
-        catalogSubscription = Publishers.CombineLatest(
-            ApplicationCatalog.shared.$applications,
-            ApplicationCatalog.shared.$runningPaths
-        )
-        .receive(on: DispatchQueue.main).sink { [weak self] apps, _ in
+        catalogSubscription = ApplicationCatalog.shared.$applications.receive(on: DispatchQueue.main).sink { [weak self] apps in
             self?.model.prepareResults(apps: apps)
         }
     }
@@ -197,7 +193,6 @@ final class LauncherController: NSObject, NSWindowDelegate {
     }
     func showSettings() {
         model.actionItem = nil
-        model.showingPinPicker = false
         show(.settings)
     }
     // Ordering out keeps the hosting view, its selection, scroll position and drafts alive.
@@ -267,17 +262,15 @@ final class LauncherController: NSObject, NSWindowDelegate {
         )
     }
     func windowDidBecomeKey(_ notification: Notification) {
-        if model.route == .search && model.actionItem == nil && !model.showingPinPicker { focusSearch() }
+        if model.route == .search { focusSearch() }
         if model.route == .settings { model.focusGeneration += 1 }
     }
     func focusSearch() {
         guard panel?.isVisible == true, panel?.isKeyWindow == true, model.route == .search else { return }
-        func find(_ view: NSView) -> NSView? {
-            if view.identifier?.rawValue == "launcher-search" { return view }
-            for child in view.subviews { if let found = find(child) { return found } }
-            return nil
+        let id = model.actionItem == nil ? "launcher-search" : "actions-filter"
+        if let content = panel?.contentView, let field = LauncherSearchField.activeField(in: content, identifier: id) {
+            panel?.makeFirstResponder(field)
         }
-        if let content = panel?.contentView, let field = find(content) { panel?.makeFirstResponder(field) }
     }
     private func prepare(preview: Bool) {
         if panel == nil {
@@ -328,8 +321,8 @@ final class LauncherController: NSObject, NSWindowDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.isVisible, !self.demo, let panel = self.panel,
                 !panel.isKeyWindow, panel.attachedSheet == nil, NSApp.modalWindow == nil,
-                NSApp.keyWindow == nil, self.model.actionItem == nil, !self.model.addingWidget,
-                !self.model.showingPinPicker, self.model.route != .dictation,
+                NSApp.keyWindow == nil, !self.model.addingWidget,
+                self.model.route != .dictation,
                 NSWorkspace.shared.frontmostApplication?.activationPolicy == .regular else { return }
             self.returningKey = true
             panel.makeKey()
@@ -380,8 +373,8 @@ final class LauncherController: NSObject, NSWindowDelegate {
         let preferred: CGFloat
         switch model.route {
         case .search:
-            preferred = barSize.height + (model.scope == .main
-                ? model.searchHeight(calculator, count: count) : ScopedResults.height)
+            preferred = model.actionsHeight ?? (barSize.height + (model.scope == .main
+                ? model.searchHeight(calculator, count: count) : ScopedResults.height))
         case .calculator: preferred = calculator.workspaceHeight
         case .settings: preferred = model.settingsHeight
         case .dictation: preferred = 400

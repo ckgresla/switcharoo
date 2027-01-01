@@ -44,6 +44,15 @@ extension App {
             }
             return true
         }
+        if CommandLine.arguments.contains("--actions-check") {
+            Task { @MainActor in
+                do {
+                    try await self.checkLauncherActions()
+                    NSApp.terminate(nil)
+                } catch { print(error); exit(1) }
+            }
+            return true
+        }
         if CommandLine.arguments.contains("--menu-check") {
             checkMenuRecovery()
             NSApp.terminate(nil)

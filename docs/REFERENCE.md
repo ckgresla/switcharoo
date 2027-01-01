@@ -14,8 +14,9 @@ The default shortcut is ⌥⌘Space. Existing shortcuts are preserved. To use �
 | ⌥Return in Files | Explore the selected folder or locate the file in its parent |
 | ⌘Return in Files | Open a folder in Finder or reveal a file |
 | ⌥⌘C in Files | Copy the selected path |
-| ⌘K | Contextual actions for the current result or bar |
-| ⌃J / ⌃K | Move down / up in launcher results, Settings, actions, pins or the window list |
+| ⌘K | Open or close Actions inside the launcher |
+| ⇧⌘P | Add or remove the selected favorite |
+| ⌃J / ⌃K | Move down / up in launcher results, Settings, Actions, Favorites or the window list |
 | ⌘Q | Close the current tool window or dismiss the launcher. In a switcher, quit the highlighted app |
 | ⌥Tab | Search windows |
 | ⌘Tab | Cycle and release Command to switch |
@@ -25,6 +26,8 @@ The default shortcut is ⌥⌘Space. Existing shortcuts are preserved. To use �
 | Esc | Clear a Settings filter, go back one page, or dismiss the launcher |
 
 The default bar is 600 × 72 points with a magnifier and a blinking caret. The leading symbol changes with the input. Enter copies an answer, opens an HTTP(S) URL in the default browser, or opens a staged document. Bare domains use HTTPS. The launcher shortcut hides and resumes the same panel, including the current page, selection, filter and temporary document. Hiding a recording cancels capture. Submitting clears the search. Leaving Text discards the temporary document. Clicking elsewhere leaves the panel open.
+
+Favorites appear first when browsing and searching. Exact titles still win when you type the full name. Existing pins carry over. The search bar stays clear and regular rows have no badges. Select a result and press **⌘K** or right-click it to add or remove a favorite. Open **⌘K → Manage Favorites** from an empty compact bar to edit several at once. Type to filter, then press Return to toggle the selected entry. **Reset Ranking** forgets only that item’s launch count and last use. It keeps the item’s favorite status and is unavailable if there is no history to clear.
 
 Press **Tab** in the launcher to search Files, including folders. Press it again to return, or use **Esc** to leave any alternate mode. Right-click the leading icon to jump to a mode. In Files, an empty field shows recent documents. Return opens the selection. Use **Settings · Search · Tab modes** to disable Files, add a dedicated Snippets mode, or turn off content or semantic matches. Snippets searches both titles and bodies. Return copies and ⌘Return inserts.
 
@@ -38,7 +41,7 @@ Choose **Restart Switcharoo** from the two-window menu bar icon to relaunch. A b
 
 ## Hidden Bar
 
-Enable **Settings · Menu bar · Hidden Bar** (workspace key `hiddenBar`) on macOS 27 with the app in Applications and Accessibility enabled. Start with the bar expanded. Hold ⌘ and drag the pouch between the icons you want to hide on the left and keep on the right. Click the pouch to hide or show icons. It fills when icons are hidden. The separate Switcharoo icon keeps the Restart menu available. **Show All Menu Bar Icons** is also in Switcharoo’s menu and Settings. Run one menu bar organizer at a time.
+Enable **Settings · Menu bar · Hidden Bar** (workspace key `hiddenBar`) on macOS 27 with the app in Applications and Accessibility enabled. Start with the bar expanded. Hold ⌘ and drag the pouch between the icons you want to hide on the left and keep on the right. Click the pouch to hide or show icons. It fills when icons are hidden, leaving a small line across the neck. The separate Switcharoo icon keeps the Restart menu available. **Show All Menu Bar Icons** is also in Switcharoo’s menu and Settings. Run one menu bar organizer at a time.
 
 Switcharoo reads icon positions through Accessibility. macOS groups icons by app, so a visible icon keeps the same app’s other icons visible. System controls and Switcharoo stay available. Collapse uses Hidden Bar’s private macOS 27 menu visibility interface, which can be unavailable on future releases or hide apps running outside Applications. Switcharoo releases the restriction on exit, when a microphone or camera becomes active, when the pointer moves to the clock area or when an app launches. Access to the clock or a capture label can briefly be affected while the bar expands.
 
