@@ -61,7 +61,11 @@ struct ExplorerView: View {
         .animation(PanelMotion.current.animation, value: model.layout)
         .animation(PanelMotion.current.animation, value: model.peek)
         .onChange(of: model.renameTarget?.id) { _, id in renameFocused = id != nil }
-        .onChange(of: model.filtering, initial: true) { _, active in fieldFocused = active }
+        .onChange(of: model.filterMode, initial: true) { _, mode in fieldFocused = mode == .editing }
+        .onChange(of: fieldFocused) { _, focused in
+            if focused && model.filterMode == .results { model.editFilter() }
+            if !focused && model.filterMode == .editing { model.filterMode = .results }
+        }
     }
 
     private func icon(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
@@ -73,10 +77,19 @@ struct ExplorerView: View {
     private var header: some View {
         HStack(spacing: 5) {
             if let back { icon("chevron.left", "Back to search · Esc", action: back) }
-            if model.filtering {
+            if model.filterMode != .closed {
                 TextField("Filter names", text: $model.filter).textFieldStyle(.plain)
                     .font(.system(size: 17)).focused($fieldFocused).padding(.leading, 9)
                     .onSubmit { model.submit(finder: false) }
+                Button {
+                    if model.filterMode == .editing { model.filterMode = .results }
+                    else { model.editFilter() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(model.filterMode == .editing ? "Results" : "Filter")
+                        LauncherKeycap(text: "⇥")
+                    }.font(.system(size: 12)).foregroundStyle(.secondary)
+                }.fixedSize()
             } else {
                 let path = model.ancestors
                 if path.count > 3 {
@@ -103,8 +116,9 @@ struct ExplorerView: View {
                 Spacer(minLength: 0)
             }
             if model.loading { ProgressView().controlSize(.small) }
-            icon(model.filtering ? "xmark" : "magnifyingglass", "Filter names · /") {
-                if model.filtering { model.escape() } else { model.filtering = true }
+            icon(model.filterMode == .closed ? "magnifyingglass" : "xmark",
+                 model.filterMode == .closed ? "Filter names · /" : "Clear filter") {
+                if model.filterMode != .closed { model.clearFilter() } else { model.editFilter() }
             }
             if model.peek {
                 icon("arrow.down.right.and.arrow.up.left", "Close preview · Space") { model.peek = false }
@@ -238,7 +252,10 @@ struct ExplorerView: View {
             model.select(item)
             if item.folder { model.right() } else { model.submit(finder: false) }
         }
-        .simultaneousGesture(TapGesture().onEnded { model.select(item) })
+        .simultaneousGesture(TapGesture().onEnded {
+            if model.filterMode == .editing { model.filterMode = .results }
+            model.select(item)
+        })
         .onDrag { NSItemProvider(object: item.url as NSURL) }
         .contextMenu {
             Button("Open") { model.select(item); model.submit(finder: false) }

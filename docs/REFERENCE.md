@@ -58,6 +58,7 @@ Press Tab for quick file search, then ⌥Return to explore the selection. With n
 | ⌘Return | Open a folder in Finder or select a file there |
 | ⇧⌘N | Move the current session into a separate window |
 | / or ⌘F | Filter the visible list by name. Esc clears the filter |
+| Tab / ⇧Tab | With the filter open, switch between editing the query and navigating matches with H/J/K/L. Both the query and selection stay in place |
 | A | Visit Applications. The locations menu also includes System Applications |
 | ⌘D | Add or remove the current folder from Favorites |
 | M | Mark or unmark an item. The menu can reveal marked items together |

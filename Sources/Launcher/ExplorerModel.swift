@@ -75,7 +75,8 @@ final class ExplorerModel: ObservableObject {
     @Published var issue = ""
     @Published var layout: Layout
     @Published var peek = false
-    @Published var filtering = false
+    enum FilterMode { case closed, editing, results }
+    @Published var filterMode: FilterMode = .closed
     @Published var filter = "" { didSet { if filter != oldValue { rebuild(prefer: selection) } } }
     private var children: [String: [ExplorerItem]] = [:]
     private var loads: [String: Task<Void, Never>] = [:]
@@ -122,8 +123,7 @@ final class ExplorerModel: ObservableObject {
         siblings = []
         issue = ""
         peek = false
-        filtering = false
-        filter = ""
+        clearFilter()
         preferred = select?.path
         rebuild(prefer: nil)
         load(directory)
@@ -230,11 +230,11 @@ final class ExplorerModel: ObservableObject {
         let old = current?.url
         let saved = expanded
         let query = filter
-        let wasFiltering = filtering
+        let mode = filterMode
         visit(directory, select: old)
         expanded = saved
         filter = query
-        filtering = wasFiltering
+        filterMode = mode
         for path in saved { load(URL(fileURLWithPath: path, isDirectory: true)) }
     }
     func toggleFavorite(_ path: String) {
@@ -248,7 +248,7 @@ final class ExplorerModel: ObservableObject {
     func beginRename(_ item: ExplorerItem) {
         guard !item.application, !renaming else { return }
         select(item)
-        filtering = false
+        if filterMode == .editing { filterMode = .results }
         peek = false
         proposedName = item.url.lastPathComponent
         renameTarget = item
@@ -308,11 +308,19 @@ final class ExplorerModel: ObservableObject {
         if renameTarget != nil {
             if !renaming { renameTarget = nil; issue = "" }
         }
-        else if filtering { filtering = false; filter = "" }
         else if peek { peek = false }
+        else if filterMode != .closed { clearFilter() }
         else if !marked.isEmpty { marked.removeAll() }
         else if !detached { LauncherController.shared.model.back() }
         else { close?() }
+    }
+    func clearFilter() {
+        filterMode = .closed
+        filter = ""
+    }
+    func editFilter() {
+        peek = false
+        filterMode = .editing
     }
     func handle(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return false }
@@ -333,12 +341,22 @@ final class ExplorerModel: ObservableObject {
         if flags == [.option, .command] && key == "c" { copyPaths(); return true }
         if flags == .command && key == "d" { toggleFavorite(directory.path); return true }
         if flags == .command && key == "r" { refresh(); return true }
-        if flags == .command && key == "f" { filtering = true; return true }
+        if flags == .command && key == "f" { editFilter(); return true }
+        // Only intercept Tab inside an open filter. With two stops, forward
+        // and backward traversal both move to the other one.
+        if event.keyCode == kVK_Tab, flags.isEmpty || flags == .shift, filterMode != .closed {
+            if let editor = event.window?.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
+            if !event.isARepeat {
+                if filterMode == .editing { filterMode = .results }
+                else { editFilter() }
+            }
+            return true
+        }
         if let direction = event.vimListMove { move(direction); return true }
         guard flags.isEmpty else { return false }
         if event.keyCode == kVK_DownArrow { move(1); return true }
         if event.keyCode == kVK_UpArrow { move(-1); return true }
-        guard !filtering else { return false }
+        guard filterMode != .editing else { return false }
         switch Int(event.keyCode) {
         case kVK_LeftArrow: left()
         case kVK_RightArrow: right()
@@ -351,7 +369,7 @@ final class ExplorerModel: ObservableObject {
             case "r": if let current { beginRename(current) }
             case "v": toggleLayout()
             case "m": toggleMark()
-            case "/": filtering = true
+            case "/": editFilter()
             case "a": visit(URL(fileURLWithPath: "/Applications", isDirectory: true))
             case " ": if current != nil { peek.toggle() }
             default: return false
