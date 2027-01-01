@@ -248,7 +248,7 @@ extension WindowDiagnostics {
 extension WindowDiagnostics {
     /// Read-only. No window titles, user identifiers, activation or desktop captures.
     func measureIndex() {
-        WindowIndex.shared.refresh()
+        WindowIndex.shared.start()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.85) {
             var samples = [Double]()
             var rows = [WindowRecord]()
@@ -262,7 +262,32 @@ extension WindowDiagnostics {
             let emacs = rows.filter { $0.appName.lowercased().contains("emacs") }.count
             print(String(format: "Window index ms first %.2f, median %.2f, p95 %.2f. Rows %d, Emacs %d, AX %d",
                          first, samples[20], samples[37], rows.count, emacs, AXIsProcessTrusted() ? 1 : 0))
-            NSApp.terminate(nil)
+            // Crossing the former one-second freshness threshold must never
+            // remove an app. Compare only processes that are still running.
+            let expected = NSWorkspace.shared.runningApplications.filter {
+                $0.activationPolicy == .regular && $0.processIdentifier != getpid()
+                    && !isSystemHelperPath($0.bundleURL?.path ?? "")
+            }
+            func verify(_ records: [WindowRecord]) {
+                let groups = Dictionary(grouping: records, by: \.pid)
+                for app in expected where !app.isTerminated {
+                    precondition(groups[app.processIdentifier] != nil, "Missing running app")
+                }
+                for group in groups.values {
+                    precondition(Set(group.map(\.windowID)).count == group.count, "Duplicate window")
+                    precondition(group.count == 1 || group.allSatisfy { $0.windowID != 0 }, "Redundant fallback")
+                }
+            }
+            verify(rows)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                verify(listWindows())
+                WindowIndex.shared.refresh()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    verify(listWindows())
+                    print("App coverage and unique targets passed before and after refresh")
+                    NSApp.terminate(nil)
+                }
+            }
         }
     }
 }

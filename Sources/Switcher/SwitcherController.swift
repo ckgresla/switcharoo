@@ -310,7 +310,7 @@ extension App {
         }
 
         WindowIndex.shared.refresh()
-        startLiveRefresh()
+        if !quick { startLiveRefresh() }
     }
 
     /// Begin polling AX for title changes on currently-listed rows. Cheap:
@@ -336,7 +336,11 @@ extension App {
         guard !quickMode else { return }
         WindowIndex.shared.refresh()
         let previous = rows.indices.contains(selected) ? rows[selected] : nil
-        allRows = sortDismissedToBottom(listWindows().filter { !terminatingPids.contains($0.pid) })
+        let updated = sortDismissedToBottom(listWindows().filter { !terminatingPids.contains($0.pid) })
+        guard !allRows.elementsEqual(updated, by: {
+            $0.pid == $1.pid && $0.windowID == $1.windowID && $0.title == $1.title && $0.appName == $1.appName
+        }) else { return }
+        allRows = updated
         let filtered = filterWindows(allRows, query: view.query)
         let next =
             previous.flatMap { old in
