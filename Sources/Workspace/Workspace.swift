@@ -148,6 +148,17 @@ struct ClockWidget: Codable, Equatable, Identifiable {
     }
 }
 
+enum LauncherScope: String {
+    case main = "Search", files = "Files", snippets = "Snippets"
+    var symbol: String {
+        switch self {
+        case .main: return "magnifyingglass"
+        case .files: return "folder"
+        case .snippets: return "text.quote"
+        }
+    }
+}
+
 struct WorkspaceConfiguration: Codable, Equatable {
     var version = 1
     var sources = SearchSource.allCases
@@ -156,6 +167,16 @@ struct WorkspaceConfiguration: Codable, Equatable {
     var showTimers: Bool?
     var cornerInfill: Bool?
     var fullLauncher: Bool?
+    var filesMode: Bool?
+    var snippetsMode: Bool?
+    var fileContents: Bool?
+    var relatedFiles: Bool?
+    var launcherScopes: [LauncherScope] {
+        var modes: [LauncherScope] = [.main]
+        if filesMode != false { modes.append(.files) }
+        if snippetsMode == true { modes.append(.snippets) }
+        return modes
+    }
     var saveDictations: Bool?
     var pushToTalk: Bool?
     var voiceFeedback: Bool?

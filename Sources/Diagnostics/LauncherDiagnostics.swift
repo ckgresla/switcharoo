@@ -4,6 +4,16 @@ import SwiftUI
 /// Renders both existing switcher modes from the same sample rows and production view.
 enum LauncherDiagnostics {
     static let timers = CountdownModel.sample()
+    static let exampleFiles: [SearchHit] = {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return [("Documents/Design/Studio lighting.pdf", SearchHit.Kind.name),
+                ("Documents/Design/Studio references", .name),
+                ("Downloads/Studio floor plan.png", .name),
+                ("Documents/Projects/Field notes.md", .content),
+                ("Documents/Spaces/Workshop layout.pdf", .related)]
+            .map { SearchHit(file: home.appendingPathComponent($0.0, isDirectory: false), kind: $0.1,
+                             folder: $0.0.hasSuffix("references")) }
+    }()
     /// Documentation captures use production views offscreen, with sample data and
     /// isolated launcher preferences. No hotkeys, calendar access, or focus changes.
     static func renderReadme() {
@@ -82,9 +92,16 @@ enum LauncherDiagnostics {
                 model.query = "what in tarnation"
                 await capture("free-text", LauncherPlacement.barSize.height + 112)
                 precondition(model.composerIntent(calculator, apps: ApplicationCatalog.shared.applications) == .freeText)
+                model.query = "studio"
+                precondition(model.cycleScope(1))
+                await capture("file-mode", LauncherPlacement.barSize.height + ScopedResults.height)
+                await capture("file-mode-dark", LauncherPlacement.barSize.height + ScopedResults.height, dark: true)
+                precondition(model.cycleScope(-1) && model.scope == .main && model.query == "studio")
                 model.query = ""
                 Workspace.shared.edit { $0.motion = .smooth }
                 model.navigate(.settings)
+                model.openSection("Tab modes")
+                await capture("tab-modes", model.settingsHeight)
                 model.openSection("Animations")
                 try? await Task.sleep(for: .seconds(1.7))
                 await capture("animation-stage", model.settingsHeight)

@@ -43,6 +43,24 @@ let launcherPreferences = LauncherPreferences(
 final class LauncherModel: ObservableObject {
     @Published var query = "" { didSet { queryRevision &+= 1 } }
     private var queryRevision = 0
+    @Published private(set) var scope = LauncherScope.main
+    let scoped = ScopedSearch()
+    var canCycle: Bool {
+        route == .search && !staged && !showingPinPicker && actionItem == nil
+            && Workspace.shared.config.launcherScopes.count > 1
+    }
+    @discardableResult func cycleScope(_ offset: Int) -> Bool {
+        guard canCycle else { return false }
+        let modes = Workspace.shared.config.launcherScopes
+        let index = modes.firstIndex(of: scope) ?? 0
+        setScope(modes[SettingsNavigation.step(index, by: offset, count: modes.count)])
+        return true
+    }
+    func setScope(_ value: LauncherScope) {
+        guard scope != value else { return }
+        scoped.stop()
+        scope = value
+    }
     @Published var document = ""
     @Published var settingsSection = "General"
     @Published var settingsFilter = ""
@@ -54,7 +72,8 @@ final class LauncherModel: ObservableObject {
         case "Vocabulary": return 492
         case "Shortcuts": return 330
         case "Advanced": return 408
-        case "Search": return 370
+        case "Search": return 416
+        case "Tab modes": return 292
         case "Animations": return 486
         case "Window Management": return 604
         case "General": return 669
@@ -167,7 +186,7 @@ final class LauncherModel: ObservableObject {
         return CGFloat(min(8, max(1, count)) * 40 + 72)
     }
     var calculatorQuery: String {
-        guard !staged, lookup == nil, Workspace.shared.config.sources.contains(.calculator),
+        guard scope == .main, !staged, lookup == nil, Workspace.shared.config.sources.contains(.calculator),
             query.utf8.count <= 1600, LauncherSearch.webURL(query) == nil
         else { return "" }
         return query
@@ -195,6 +214,17 @@ final class LauncherModel: ObservableObject {
         guard route == .search, !showingPinPicker, actionItem == nil else { return false }
         let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if scope != .main {
+            if flags == .command && event.keyCode == kVK_Return {
+                scoped.submit(query, alternate: true)
+                return true
+            }
+            if scope == .files && key == "c" && flags == [.command, .option] {
+                scoped.copyPath(query)
+                return true
+            }
+            return false
+        }
         if flags == .command && key == "v", let value = NSPasteboard.general.string(forType: .string),
             PasteIntent.isDocument(value)
         {
@@ -355,6 +385,8 @@ final class LauncherModel: ObservableObject {
         if !continuing { navigate(route) }
     }
     func hide(suspend: Bool) {
+        scoped.stop(remember: suspend)
+        if !suspend { setScope(.main) }
         suspended = suspend && !(route == .dictation && Dictation.shared.compact)
         addingWidget = false
         actionItem = nil
@@ -367,6 +399,8 @@ final class LauncherModel: ObservableObject {
         }
     }
     func navigate(_ route: LauncherRoute) {
+        if route != .search { scoped.stop() }
+        if route == .search && !Workspace.shared.config.launcherScopes.contains(scope) { setScope(.main) }
         if route == .settings {
             filterPinned = false
             settingsSection = "General"
@@ -413,11 +447,16 @@ final class LauncherModel: ObservableObject {
             openSection("Voice")
             return
         }
+        if route == .settings && settingsSection == "Tab modes" {
+            openSection("Search")
+            return
+        }
         if route == .settings && settingsSection != "General" {
             openSection("General")
             return
         }
         if route == .search {
+            if scope != .main { setScope(.main); return }
             LauncherController.shared.dismiss(restoreFocus: true)
         } else {
             navigate(.search)

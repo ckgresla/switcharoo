@@ -10,6 +10,9 @@ The default shortcut is ⌥⌘Space. Existing shortcuts are preserved. To use �
 | --- | --- |
 | ⌘, | Open Settings in the active panel |
 | ↓ or magnifier | Browse commands |
+| Tab / ⇧Tab | Cycle search modes forward or backward, keeping the current query |
+| ⌘Return in Files | Show the selected item in Finder |
+| ⌥⌘C in Files | Copy the selected path |
 | ⌘K | Contextual actions for the current result or bar |
 | ⌃J / ⌃K | Move down / up in launcher results, Settings, actions, pins or the window list |
 | ⌘Q | Close the current tool window or dismiss the launcher. In a switcher, quit the highlighted app |
@@ -21,6 +24,10 @@ The default shortcut is ⌥⌘Space. Existing shortcuts are preserved. To use �
 | Esc | Clear a Settings filter, go back one page, or dismiss the launcher |
 
 The default bar is 600 × 72 points with a magnifier and a blinking caret. The leading symbol changes with the input. Enter copies an answer, opens an HTTP(S) URL in the default browser, or opens a staged document. Bare domains use HTTPS. The launcher shortcut hides and resumes the same panel, including the current page, selection, filter and temporary document. Hiding a recording cancels capture. Submitting clears the search. Leaving Text discards the temporary document. Clicking elsewhere leaves the panel open.
+
+Press **Tab** in the launcher to search Files, including folders. Press it again to return, or use **Esc** to leave any alternate mode. Right-click the leading icon to jump to a mode. In Files, an empty field shows recent documents. Return opens the selection. Use **Settings · Search · Tab modes** to disable Files, add a dedicated Snippets mode, or turn off content or semantic matches. Snippets searches both titles and bodies. Return copies and ⌘Return inserts.
+
+Files uses Spotlight’s existing index under the home folder. It skips hidden paths, app packages, node_modules and most of Library, with exceptions for cloud storage. Name matches appear first, then indexed contents, then related terms. The optional semantic search uses local English word embeddings to find related words and a sentence model to rank matching filenames when available. It does not upload queries or maintain a second copy of file contents. Coverage depends on Spotlight indexing, permissions and locally available language models. To run the integration checks on an indexed volume, use `FILE_SEARCH_TEST=1 ./test.sh`. The workspace keys are `filesMode`, `snippetsMode`, `fileContents` and `relatedFiles`.
 
 Use **Settings · General** to change appearance, animations, corners, login behavior and launcher size. Compact starts with the bar alone. Full opens the scrollable list. Browsing with ↓ or the magnifier does not change this preference. Select System, Light or Dark using the swatches. In **Animations**, hover or use ↑ and ↓ to preview a style. Replay repeats the sample and 1× toggles half speed. The checkmark shows the saved style. Click or press Return to apply the highlighted style. Hover over the magnifier to reveal the filter. Click it or press ⌘F to keep it open. Typing filters the current page immediately, even when the field is collapsed. ↑ and ↓ move, Return activates the selected row and Esc returns to the previous level. **Search** toggles applications, calculator, links, Google lookups, utility tools and snippets. Appearance and window management are configured only in Settings. Settings stays reachable. **Menu bar** controls Switcharoo's own status menu. Click the arrows to reorder enabled commands or press ⌥Return to move down and ⇧⌥Return to move up.
 

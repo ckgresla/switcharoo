@@ -92,6 +92,16 @@ struct LauncherView: View {
             }
         }
         .onChange(of: model.query) { _, _ in updateSearch() }
+        .onChange(of: model.scope) { _, _ in updateSearch() }
+        .onChange(of: model.route) { _, route in
+            if route == .search && model.scope != .main { updateSearch() }
+        }
+        .onChange(of: workspace.config.launcherScopes) { _, scopes in
+            if !scopes.contains(model.scope) { model.setScope(.main) }
+        }
+        .onChange(of: [workspace.config.fileContents, workspace.config.relatedFiles]) { _, _ in
+            if model.scope == .files { updateSearch() }
+        }
         .onChange(of: workspace.config.fullLauncher) { _, _ in
             model.resetBrowsing()
             updateSearch()
@@ -115,14 +125,19 @@ struct LauncherView: View {
     }
     private func updateSearch() {
         calculator.update(model.calculatorQuery)
-        if !calculator.hasContent {
+        if model.scope != .main {
+            if model.route == .search, preview || LauncherController.shared.isVisible {
+                model.scoped.update(model.query, scope: model.scope,
+                    examples: preview && model.scope == .files ? LauncherDiagnostics.exampleFiles : nil)
+            }
+        } else if !calculator.hasContent {
             let id = results.first?.id ?? ""
             if model.selectedID != id { model.selectedID = id }
         }
         if !preview || LauncherController.shared.model === model { LauncherController.shared.resize() }
     }
     private var hasSearchContent: Bool {
-        model.searchHeight(calculator, count: (!model.showingCommands && model.query.isEmpty) || calculator.hasContent ? 0 : results.count) > 0
+        model.scope != .main || model.searchHeight(calculator, count: (!model.showingCommands && model.query.isEmpty) || calculator.hasContent ? 0 : results.count) > 0
     }
     private func resultSpace(_ height: CGFloat) -> some View {
         ZStack(alignment: model.expandsUpward ? .bottom : .top) {
@@ -131,7 +146,9 @@ struct LauncherView: View {
             .clipped()
     }
     @ViewBuilder private var searchContent: some View {
-        if calculator.plotting {
+        if model.scope != .main {
+            ScopedResults(search: model.scoped, scope: model.scope, query: model.query, upward: model.expandsUpward)
+        } else if calculator.plotting {
             ScrollView {
                 PlotResult(model: calculator.graph, query: $model.query, expand: { model.navigate(.calculator) })
             }
@@ -251,7 +268,9 @@ struct LauncherView: View {
         }
     }
     @ViewBuilder private func indicator(_ mode: LauncherModel.Intent) -> some View {
-        if mode == .google, let lookup = model.lookup {
+        if model.scope != .main {
+            Image(systemName: model.scope.symbol).font(.system(size: 21))
+        } else if mode == .google, let lookup = model.lookup {
             Image(systemName: lookup.category.icon).font(.system(size: 21))
         } else {
             LauncherGlyph(mode: mode)
@@ -259,11 +278,13 @@ struct LauncherView: View {
     }
     private var motionFeedback: Animation? { PanelMotion.current.feedback }
     private var composer: some View {
-        let mode = model.composerIntent(calculator, apps: catalog.applications)
-        let modeName = modeName(mode)
+        let mode = model.scope == .main ? model.composerIntent(calculator, apps: catalog.applications) : .search
+        let modeName = model.scope == .main ? modeName(mode) : "Return to search"
         return HStack(spacing: 12) {
             Button {
-                if mode == .search {
+                if model.scope != .main {
+                    model.setScope(.main)
+                } else if mode == .search {
                     model.showingCommands.toggle()
                     model.selectedID = results.first?.id ?? ""
                     model.focusGeneration += 1
@@ -277,6 +298,11 @@ struct LauncherView: View {
                     .animation(motionFeedback, value: mode)
             }.buttonStyle(LauncherHoverStyle()).help(modeName).accessibilityLabel(modeName)
                 .contextMenu {
+                    if model.canCycle {
+                        ForEach(workspace.config.launcherScopes.filter { $0 != model.scope }, id: \.self) { scope in
+                            Button(scope.rawValue) { model.setScope(scope) }
+                        }
+                    }
                     Button("Edit layout") {
                         model.navigate(.settings)
                         model.openSection("Layout")
@@ -294,7 +320,9 @@ struct LauncherView: View {
                     text: Binding(get: { model.query }, set: model.updateQuery),
                     focusGeneration: model.focusGeneration, move: move,
                     submit: { modifiers in
-                        if modifiers.contains(.command), calculator.hasContent, calculator.canCopy,
+                        if model.scope != .main {
+                            model.scoped.submit(model.query, alternate: modifiers.contains(.command))
+                        } else if modifiers.contains(.command), calculator.hasContent, calculator.canCopy,
                             calculator.evaluatedQuery == model.query, let value = calculator.answer?.value
                         {
                             if modifiers.contains(.shift) {
@@ -307,11 +335,19 @@ struct LauncherView: View {
                         } else {
                             chooseSelected()
                         }
-                    }, escape: exitSearch
+                    }, escape: exitSearch, cycle: { model.cycleScope($0) }, scope: model.scope
                 ).frame(height: SwitcharooSearchMetrics.fieldHeight)
                 LauncherDragArea()
             }
-            if model.isNow {
+            if model.scope != .main {
+                Button { model.cycleScope(1) } label: {
+                    HStack(spacing: 7) {
+                        Text(model.scope.rawValue).font(.system(size: 12, weight: .medium))
+                        Image(systemName: "arrow.right.to.line").font(.system(size: 11))
+                    }.foregroundStyle(.secondary).padding(.horizontal, 11).frame(height: 28)
+                        .background(Color.primary.opacity(0.055), in: Capsule())
+                }.buttonStyle(LauncherHoverStyle(radius: 14)).help("Next mode · Tab")
+            } else if model.isNow {
                 if calculator.canCopy, calculator.evaluatedQuery == model.query, let answer = calculator.answer {
                     Button(action: chooseSelected) {
                         TimeAnswer(value: answer.value)
@@ -334,6 +370,12 @@ struct LauncherView: View {
                     Image(systemName: mode == .web ? "arrow.up.right" : "return")
                         .font(.system(size: 16)).frame(width: 32, height: 32).foregroundStyle(.secondary)
                 }.buttonStyle(LauncherHoverStyle()).help(modeName).accessibilityLabel(modeName)
+            } else if !model.query.isEmpty && model.canCycle && (mode == .search || mode == .freeText) {
+                Button { model.cycleScope(1) } label: {
+                    Image(systemName: "arrow.right.to.line").font(.system(size: 14))
+                        .foregroundStyle(.secondary).frame(width: 30, height: 30)
+                }.buttonStyle(LauncherHoverStyle())
+                    .help("Search " + (workspace.config.launcherScopes.dropFirst().first?.rawValue ?? "") + " · Tab")
             } else if model.query.isEmpty {
                 ForEach(pinnedItems) { result in
                     Button {
@@ -394,6 +436,7 @@ struct LauncherView: View {
     }
     private func move(_ physicalOffset: Int) {
         let offset = model.expandsUpward ? -physicalOffset : physicalOffset
+        if model.scope != .main { model.scoped.move(offset); return }
         guard !results.isEmpty else { return }
         if calculator.isDraft && !hasSearchContent { return }
         if !model.showingCommands && model.query.isEmpty {

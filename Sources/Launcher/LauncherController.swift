@@ -248,6 +248,9 @@ final class LauncherController: NSObject, NSWindowDelegate {
             model.open(route, resume: resume)
             resize()
         }
+        if route == .search && model.scope != .main && !preview {
+            model.scoped.update(model.query, scope: model.scope)
+        }
         let beforeOrder = CACurrentMediaTime()
         NSApp.activate(ignoringOtherApps: true)
         if !preview { Desktop.shared.setLauncherVisible(!overlay) }
@@ -362,14 +365,16 @@ final class LauncherController: NSObject, NSWindowDelegate {
         let hasResults = model.showingCommands || !model.query.isEmpty
         let showsCalculation = calculator.hasContent
         let count =
-            hasResults && !showsCalculation && model.route == .search
+            model.scope == .main && hasResults && !showsCalculation && model.route == .search
             ? model.results(
                 apps: ApplicationCatalog.shared.applications
             ).count : 0
         let barSize = LauncherPlacement.barSize
         let preferred: CGFloat
         switch model.route {
-        case .search: preferred = barSize.height + model.searchHeight(calculator, count: count)
+        case .search:
+            preferred = barSize.height + (model.scope == .main
+                ? model.searchHeight(calculator, count: count) : ScopedResults.height)
         case .calculator: preferred = calculator.workspaceHeight
         case .settings: preferred = model.settingsHeight
         case .dictation: preferred = 400

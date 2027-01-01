@@ -75,7 +75,22 @@ struct SwitcharooSettingsView: View {
                         }
                     }
                 }
-            }
+            } + [page("Tab modes", "arrow.right.to.line")]
+        case "Tab modes":
+            return [
+                PreferenceRow(title: "Files", symbol: "folder", enabled: config.filesMode != false) {
+                    workspace.edit { $0.filesMode = config.filesMode == false }
+                },
+                PreferenceRow(title: "Snippets", symbol: "text.quote", enabled: config.snippetsMode == true) {
+                    workspace.edit { $0.snippetsMode = config.snippetsMode != true }
+                },
+                PreferenceRow(title: "Search file contents", symbol: "doc.text", enabled: config.fileContents != false) {
+                    workspace.edit { $0.fileContents = config.fileContents == false }
+                },
+                PreferenceRow(title: "Semantic file matches", symbol: "sparkle.magnifyingglass", enabled: config.relatedFiles != false) {
+                    workspace.edit { $0.relatedFiles = config.relatedFiles == false }
+                },
+            ]
         case "Shortcuts":
             return AppShortcutID.allCases.map { id in
                 PreferenceRow(

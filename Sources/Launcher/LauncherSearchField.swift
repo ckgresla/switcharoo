@@ -8,6 +8,8 @@ struct LauncherSearchField: NSViewRepresentable {
     let move: (Int) -> Void
     let submit: (NSEvent.ModifierFlags) -> Void
     let escape: () -> Void
+    var cycle: ((Int) -> Bool)? = nil
+    var scope = LauncherScope.main
     var filtering = false
     var adjust: ((Int) -> Bool)? = nil
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -36,6 +38,9 @@ struct LauncherSearchField: NSViewRepresentable {
     }
     func updateNSView(_ field: SearchField, context: Context) {
         context.coordinator.parent = self
+        if !filtering {
+            field.setAccessibilityLabel(scope == .main ? "Search apps and commands" : "Search " + scope.rawValue)
+        }
         if field.stringValue != text { field.stringValue = text }
         field.textColor = .labelColor
         field.placeholderString = filtering ? "Filter…" : nil
@@ -57,6 +62,9 @@ struct LauncherSearchField: NSViewRepresentable {
         }
         func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
             switch command {
+            case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):
+                guard !textView.hasMarkedText() else { return false }
+                return parent.cycle?(command == #selector(NSResponder.insertBacktab(_:)) ? -1 : 1) ?? false
             case #selector(NSResponder.moveLeft(_:)): return parent.adjust?(-1) ?? false
             case #selector(NSResponder.moveRight(_:)): return parent.adjust?(1) ?? false
             case #selector(NSResponder.moveDown(_:)):

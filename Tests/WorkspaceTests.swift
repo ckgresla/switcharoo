@@ -7,6 +7,14 @@ import Foundation
         let store = Workspace(directory: temp)
         let initial = store.config
         precondition(initial.cornerInfill != true)
+        precondition(initial.launcherScopes == [.main, .files])
+        var modes = initial
+        modes.snippetsMode = true
+        modes.filesMode = false
+        modes.fileContents = false
+        modes.relatedFiles = false
+        let savedModes = try Workspace.decode(JSONEncoder().encode(modes))
+        precondition(savedModes == modes && savedModes.launcherScopes == [.main, .snippets])
         var corners = initial
         corners.cornerInfill = true
         let restored = try Workspace.decode(JSONEncoder().encode(corners))

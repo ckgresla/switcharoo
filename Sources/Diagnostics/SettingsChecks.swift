@@ -37,6 +37,38 @@ extension App {
                 }
             }
         }
+        let input = field(host)!
+        let editor = input.delegate as! LauncherSearchField.Coordinator
+        func send(_ selector: Selector) -> Bool {
+            editor.control(input, textView: NSTextView(), doCommandBy: selector)
+        }
+        input.stringValue = "studio"
+        editor.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: input))
+        precondition(send(#selector(NSResponder.insertTab(_:))))
+        try? await Task.sleep(for: .milliseconds(180))
+        precondition(model.scope == .files && model.query == "studio" && model.calculatorQuery.isEmpty)
+        precondition(model.scoped.hits.count == LauncherDiagnostics.exampleFiles.count)
+        model.scoped.move(2)
+        model.hide(suspend: true)
+        model.open(.search, resume: true)
+        model.scoped.update(model.query, scope: model.scope, examples: LauncherDiagnostics.exampleFiles)
+        precondition(model.scope == .files && model.scoped.selection == 2)
+        precondition(send(#selector(NSResponder.insertBacktab(_:))) && model.scope == .main)
+        precondition(model.query == "studio" && field(host) === input)
+        Workspace.shared.edit { $0.snippetsMode = true }
+        precondition(model.cycleScope(-1) && model.scope == .snippets)
+        let item = Snippet(title: "Review", text: "Check the studio lighting")
+        precondition(Workspace.shared.update(item))
+        model.scoped.update("studio", scope: .snippets)
+        precondition(model.scoped.hits.first?.snippet == item.id)
+        precondition(Workspace.shared.update(item, remove: true))
+        model.back()
+        precondition(model.scope == .main && model.query == "studio")
+        Workspace.shared.edit { $0.snippetsMode = false; $0.filesMode = false }
+        precondition(!send(#selector(NSResponder.insertTab(_:))))
+        Workspace.shared.edit { $0.snippetsMode = nil; $0.filesMode = nil }
+        precondition(!panel.isVisible)
+        print("Native Tab, Shift-Tab, optional modes, Escape and query retention passed")
         print("Typing hello keeps the field anchored and all four corners clear during expansion in both directions")
     }
 
