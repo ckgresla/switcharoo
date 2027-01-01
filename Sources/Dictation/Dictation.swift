@@ -79,7 +79,7 @@ extension String { fileprivate var nilIfEmpty: String? { isEmpty ? nil : self } 
 
 /// No recording is written to disk. The tap is the only writer.
 private final class Microphone {
-    let engine = AVAudioEngine()
+    private lazy var engine = AVAudioEngine()
     let session: VoiceSession
     init(session: VoiceSession) { self.session = session }
     private var attached = false
@@ -91,7 +91,7 @@ private final class Microphone {
                 commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true),
             let converter = AVAudioConverter(from: source, to: target)
         else { throw WorkspaceError("Connect a microphone and try again.") }
-        node.installTap(onBus: 0, bufferSize: 4096, format: source) { [weak self] buffer, _ in
+        node.installTap(onBus: 0, bufferSize: 1024, format: source) { [weak self] buffer, _ in
             let frames = AVAudioFrameCount(ceil(Double(buffer.frameLength) * 16000 / source.sampleRate)) + 32
             guard let self, let output = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: frames) else { return }
             var sent = false
@@ -109,10 +109,12 @@ private final class Microphone {
             self.session.push(pointer, count: Int(output.frameLength))
         }
         attached = true
-        try engine.start()
+        if !session.isStopped { try engine.start() }
     }
     func stop() {
-        if attached { engine.inputNode.removeTap(onBus: 0); attached = false }
+        guard attached else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        attached = false
         engine.stop()
     }
     deinit { stop() }
@@ -134,16 +136,25 @@ final class Dictation: ObservableObject {
     }
     private var microphone: Microphone?
     private var revision = 0
-    var level: Double { microphone?.session.amplitude ?? 0 }
+    var captureReady: Bool { phase == .recording && microphone?.session.captureReady == true }
+    private let captureQueue = DispatchQueue(label: "switcharoo.microphone", qos: .userInitiated)
+    private var finalMeter = SpeechEnvelope()
+    private(set) var processingStarted: Date?
+    var meter: SpeechEnvelope { microphone?.session.meter ?? finalMeter }
+    private func resetMeter() {
+        processingStarted = nil
+        finalMeter = SpeechEnvelope()
+    }
     @Published private(set) var liveText = ""
     @Published private(set) var showsLiveText = false
     @Published var compact = false {
         didSet {
-            if compact != oldValue {
-                showsLiveText = compact && Workspace.shared.config.liveDictation == true
-                liveText = ""
-                LauncherController.shared.resize()
-            }
+            // A second press during the closing animation can reopen
+            // the same panel before the previous dismissal finishes.
+            resetMeter()
+            showsLiveText = compact && Workspace.shared.config.liveDictation == true
+            liveText = ""
+            if oldValue && !compact { LauncherController.shared.resize() }
         }
     }
     func togglePreview() {
@@ -165,18 +176,27 @@ final class Dictation: ObservableObject {
     @Published var started = Date()
     private func reveal() { compact = false }
     private let worker = DispatchQueue(label: "switcharoo.dictation", qos: .userInitiated)
+    private var lastScan = Date.distantPast
     func scan(start: Bool = false) {
         guard download == nil, phase == .idle else { return }
-        if start { VoiceHistory.shared.visible = false }
+        if start {
+            VoiceHistory.shared.visible = false
+            if model?.installed == true && Date().timeIntervalSince(lastScan) < 30 {
+                begin()
+                return
+            }
+        }
         let token = revision
         worker.async {
             let result = Result {
                 try JSONDecoder().decode(SpeechCatalog.self, from: VoiceHelper.run(["--models"]))
             }
             DispatchQueue.main.async {
+                guard token == self.revision, self.phase == .idle else { return }
                 do {
                     self.catalog = try result.get()
-                    if start && token == self.revision {
+                    self.lastScan = Date()
+                    if start {
                         if self.model?.installed == true { self.begin() } else { self.reveal() }
                     }
                 } catch { self.issue = error.localizedDescription; self.reveal() }
@@ -200,17 +220,20 @@ final class Dictation: ObservableObject {
             }
         }
     }
-    func cancel() {
+    func cancel(keepOverlay: Bool = false) {
         revision += 1
-        compact = false
-        microphone?.session.cancel()
-        microphone?.stop()
-        microphone = nil
+        if !keepOverlay { compact = false }
+        if let mic = microphone {
+            mic.session.cancel()
+            captureQueue.async { mic.stop() }
+            microphone = nil
+        }
         phase = .idle
     }
     func begin() {
         guard phase == .idle, let model, model.installed else { return }
         issue = ""
+        resetMeter()
         phase = .preparing
         let token = revision
         AVCaptureDevice.requestAccess(for: .audio) { allowed in
@@ -227,11 +250,29 @@ final class Dictation: ObservableObject {
                     let decoder = SpeechDecoder(model: model.id, vocabulary: vocabulary)
                     let session = VoiceSession(preview: self.showsLiveText ? self.previewHandler() : nil, decode: decoder.decode)
                     let mic = Microphone(session: session)
-                    try mic.start()
                     self.microphone = mic
-                    self.phase = .recording
-                    self.started = Date()
-                    if Workspace.shared.config.voiceFeedback == true { NSSound(named: "Tink")?.play() }
+                    self.captureQueue.async {
+                        guard !session.isStopped else { return }
+                        do {
+                            try mic.start()
+                            guard !session.isStopped else { mic.stop(); return }
+                            DispatchQueue.main.async {
+                                guard token == self.revision, self.microphone === mic else { return }
+                                self.started = Date()
+                                self.phase = .recording
+                                if Workspace.shared.config.voiceFeedback == true { NSSound(named: "Tink")?.play() }
+                            }
+                        } catch {
+                            mic.stop()
+                            DispatchQueue.main.async {
+                                guard token == self.revision, self.microphone === mic else { return }
+                                self.microphone = nil
+                                self.phase = .idle
+                                self.reveal()
+                                self.issue = error.localizedDescription
+                            }
+                        }
+                    }
                 } catch {
                     self.phase = .idle
                     self.reveal()
@@ -242,9 +283,11 @@ final class Dictation: ObservableObject {
     }
     func finish(insert: Bool = false) {
         guard let mic = microphone, phase == .recording else { return }
-        mic.stop()
+        finalMeter = mic.session.meter
+        processingStarted = Date()
         microphone = nil
         phase = .decoding
+        captureQueue.async { mic.stop() }
         if Workspace.shared.config.voiceFeedback == true { NSSound(named: "Pop")?.play() }
         let token = revision
         let archive = Workspace.shared.config.saveDictations == false ? nil : VoiceHistory.shared.archive
@@ -267,12 +310,9 @@ final class Dictation: ObservableObject {
                 else if insert, LauncherController.shared.isVisible, LauncherController.shared.model.route == .dictation {
                     let config = Workspace.shared.config
                     let delivery = output.text + (config.voiceTrailingSpace == true ? " " : "")
-                    if config.copyVoiceOnly == true {
-                        TextDelivery.copy(delivery)
-                        LauncherController.shared.dismiss(restoreFocus: true)
-                    } else {
-                        TextDelivery.insert(delivery, restore: config.restoreVoiceClipboard != false)
-                    }
+                    let target = config.copyVoiceOnly == true ? nil : LauncherController.shared.voiceTarget
+                    TextDelivery.insert(delivery, restore: config.restoreVoiceClipboard != false,
+                                        destination: .recorded(target))
                     return
                 }
                 if !output.text.isEmpty {
@@ -285,34 +325,64 @@ final class Dictation: ObservableObject {
 }
 
 enum TextDelivery {
-    static func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+    static func copy(_ text: String, to board: NSPasteboard = .general) {
+        board.clearContents()
+        board.setString(text, forType: .string)
     }
-    /// Insert only into the previous app when it actually regains focus.
-    static func insert(_ text: String, restore: Bool = false) {
+    enum Destination {
+        case application
+        case reviewed
+        case recorded(DictationTarget?)
+
+        func accepts(_ current: @autoclosure () -> DictationTarget?) -> Bool {
+            switch self {
+            case .application: return true
+            case .reviewed: return current() != nil
+            case .recorded(let original): return original != nil && original == current()
+            }
+        }
+    }
+
+    static func insert(_ text: String, restore: Bool = false, destination: Destination = .application,
+                       board: NSPasteboard = .general) {
         let launcher = LauncherController.shared
         let pid = launcher.previousFocus.applicationPID
-        let saved = restore ? ClipboardSnapshot(board: .general) : nil
-        copy(text)
-        let change = NSPasteboard.general.changeCount
-        launcher.dismiss(restoreFocus: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
-            guard let pid, pid != ProcessInfo.processInfo.processIdentifier,
-                NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-                NSPasteboard.general.changeCount == change, AXIsProcessTrusted()
-            else {
-                NSSound.beep()
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        var restoreFocus = true
+        if case .recorded(let target) = destination {
+            // Do not reactivate an old window after the user switched focus.
+            restoreFocus = front == ProcessInfo.processInfo.processIdentifier
+            guard let target, target.pid == pid, restoreFocus || front == pid else {
+                copy(text, to: board)
+                launcher.dismiss(restoreFocus: restoreFocus)
                 return
             }
-            for down in [true, false] {
-                let event = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: down)
-                event?.flags = .maskCommand
-                event?.postToPid(pid)
+        }
+        let saved = restore ? ClipboardSnapshot(board: board) : nil
+        copy(text, to: board)
+        let change = board.changeCount
+        launcher.dismiss(restoreFocus: restoreFocus)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            guard let pid, pid != ProcessInfo.processInfo.processIdentifier,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  board.changeCount == change, AXIsProcessTrusted() else {
+                if case .application = destination { NSSound.beep() }
+                return
+            }
+            // Check the live destination immediately before posting. Returning
+            // here leaves the transcript in place, even with restoration enabled.
+            guard destination.accepts(DictationTarget.capture()),
+                  let down = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: nil, virtualKey: 9, keyDown: false),
+                  board.changeCount == change,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+            for event in [down, up] {
+                event.flags = .maskCommand
+                event.postToPid(pid)
             }
             if let saved {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    saved.restore(on: .general, ifUnchanged: change)
+                    saved.restore(on: board, ifUnchanged: change)
                 }
             }
         }

@@ -25,6 +25,15 @@ import Foundation
         let clock = CalculatorModel(evaluate:{ _,_ in fatalError("now must not wait for IPC") })
         clock.update("NOW")
         precondition(clock.canCopy && clock.answer?.kind == "Date & time")
+        for fragment in ["now mi", "now minus", "now minus tom", "now minus tomorrow in mi"] {
+            clock.update(fragment)
+            try await Task.sleep(for: .milliseconds(130))
+            precondition(!clock.pending && !clock.canCopy && clock.answer?.kind == "Date & time")
+        }
+        for complete in ["now in Tokyo", "now minus tomorrow", "now + 2h", "today plus 2 days",
+                         "now minus tomorrow in min", "now minus tomorrow in minutes", "8 km in mi"] {
+            precondition(!TemporalInput.unfinished(complete), complete)
+        }
         clock.update("")
         precondition(!clock.canCopy && clock.answer == nil)
         let model = CalculatorModel(liveClock:false,evaluate:{ request,completion in
@@ -57,6 +66,35 @@ import Foundation
         model.update("now + 2h"); calls[4].1(.init(result:four))
         precondition(model.answer == nil && !model.canCopy,"fast keywords still reject stale replies")
         model.update("")
+
+        for q in ["today", "now", "xcode", "6 x 7", "5x4", "2x+3=11", "x^2 - 5x + 6 = 0", "8 km in mi"] {
+            precondition(PlotInput(q) == nil, q)
+        }
+        for q in ["sin(x)", "x²", "y = sin(x)", "f(x)=2x + 1", "a*x+b", "plot 4", "x^2+y^2=4"] {
+            precondition(PlotInput(q) != nil, q)
+        }
+        precondition(PlotInput("a*x+b; sin(x)")?.variables == ["a","b"])
+        var requests = [([String:Any], (CalculatorResponse) -> Void)]()
+        let plot = CalculatorModel(liveClock:false, evaluate:{ input, callback in
+            requests.append((input,callback)); return DispatchWorkItem {}
+        })
+        plot.update("today"); await pause(90)
+        requests[0].1(.init(result: four))
+        plot.update("sin(x)")
+        precondition(plot.plotting && plot.answer == nil && !plot.canCopy)
+        await pause(180)
+        precondition(requests[1].0["expressions"] as? [String] == ["sin(x)"])
+        let samples = CalculatorCurve(points: [[-1,-1], [0,0], [1,1]])
+        requests[1].1(.init(curves: [samples]))
+        precondition(plot.graph.span.height < 3 && plot.graph.curves.count == 1)
+        plot.update("cos(x)"); await pause(180)
+        plot.update("today")
+        requests[2].1(.init(curves: [samples]))
+        precondition(!plot.plotting && plot.graph.curves.isEmpty)
+        await pause(100)
+        requests[3].1(.init(result:four))
+        precondition(plot.canCopy && plot.graph.input == nil)
+        print("Graph routing, auto-fit, equation solver precedence and stale graph cancellation passed")
 
         var rateCalls = 0
         let currency = CalculatorModel(evaluate:{ request,completion in

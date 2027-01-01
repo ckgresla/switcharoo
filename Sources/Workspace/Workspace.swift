@@ -12,7 +12,7 @@ enum SearchSource: String, CaseIterable, Codable, Identifiable {
         case .layouts: return "Saved layouts"
         case .links: return "Web addresses"
         case .google: return "Google lookups"
-        case .tools: return "Schedule, timers and dictation"
+        case .tools: return "Timers, dictation and system appearance"
         default: return rawValue.capitalized
         }
     }
@@ -53,8 +53,8 @@ enum MenuCommand: String, Codable, CaseIterable, Identifiable {
 
 enum WidgetKind: String, Codable, CaseIterable {
     // Keep existing note widgets readable while retiring the creation option.
-    case clock, date, batteries, timers, text
-    static let allCases: [Self] = [.clock, .date, .batteries, .timers]
+    case clock, date, batteries, timers, music, text
+    static let allCases: [Self] = [.clock, .date, .batteries, .timers, .music]
 }
 enum PanelMotion: String, Codable, CaseIterable {
     case instant, fade, smooth, glide, haze
@@ -67,6 +67,10 @@ enum PanelMotion: String, Codable, CaseIterable {
         case .haze: return 0.18
         }
     }
+    var exitDuration: Double { duration * 0.58 }
+    var initialScale: CGFloat { self == .smooth ? 0.982 : 1 }
+    var travel: CGFloat { self == .glide ? 9 : 0 }
+    var blurRadius: CGFloat { self == .haze ? 4 : 0 }
     var next: Self {
         let modes = Self.allCases
         return modes[((modes.firstIndex(of: self) ?? 0) + 1) % modes.count]
@@ -99,6 +103,17 @@ enum CornerStyle: String, Codable, CaseIterable {
         }
     }
 }
+enum WidgetStyle: String, Codable, CaseIterable {
+    case compact, standard, large
+    var size: CGSize {
+        switch self {
+        case .compact: return CGSize(width: 160, height: 44)
+        case .standard: return CGSize(width: 204, height: 78)
+        case .large: return CGSize(width: 248, height: 116)
+        }
+    }
+}
+
 struct ClockWidget: Codable, Equatable, Identifiable {
     var id = UUID()
     static let systemZone = "system"
@@ -114,13 +129,33 @@ struct ClockWidget: Codable, Equatable, Identifiable {
     var kind: WidgetKind?
     var background: Bool?
     var alwaysVisible: Bool?
+    var style: WidgetStyle?
+    var layout: WidgetStyle { style ?? .standard }
+    var size: CGSize {
+        guard kind == .music else { return layout.size }
+        let height: CGFloat = layout == .compact ? 44 : layout == .large ? 58 : 50
+        return CGSize(width: layout.size.width, height: height)
+    }
     var hasBackground: Bool { background ?? true }
     func visible(launcher: Bool) -> Bool { launcher || alwaysVisible == true }
     func frame(in area: CGRect) -> CGRect {
         LauncherPlacement.clamp(
             CGRect(
-                x: area.minX + x * area.width - 102, y: area.minY + y * area.height - 39, width: 204, height: 78),
+                x: area.minX + x * area.width - size.width / 2,
+                y: area.minY + y * area.height - size.height / 2,
+                width: size.width, height: size.height),
             to: area)
+    }
+}
+
+enum LauncherScope: String {
+    case main = "Search", files = "Files", snippets = "Snippets"
+    var symbol: String {
+        switch self {
+        case .main: return "magnifyingglass"
+        case .files: return "folder"
+        case .snippets: return "text.quote"
+        }
     }
 }
 
@@ -128,8 +163,20 @@ struct WorkspaceConfiguration: Codable, Equatable {
     var version = 1
     var sources = SearchSource.allCases
     var showTime = false
+    var barClockStyle: WidgetStyle?
     var showTimers: Bool?
+    var cornerInfill: Bool?
     var fullLauncher: Bool?
+    var filesMode: Bool?
+    var snippetsMode: Bool?
+    var fileContents: Bool?
+    var relatedFiles: Bool?
+    var launcherScopes: [LauncherScope] {
+        var modes: [LauncherScope] = [.main]
+        if filesMode != false { modes.append(.files) }
+        if snippetsMode == true { modes.append(.snippets) }
+        return modes
+    }
     var saveDictations: Bool?
     var pushToTalk: Bool?
     var voiceFeedback: Bool?
@@ -145,6 +192,15 @@ struct WorkspaceConfiguration: Codable, Equatable {
 
     var position: LauncherPosition?
     var menu = MenuCommand.allCases
+    var hiddenBar: Bool?
+    // Hide Schedule without removing it from the user's saved order.
+    var visibleMenu: [MenuCommand] { menu.filter { $0 != .schedule } }
+    mutating func moveMenuItem(_ item: MenuCommand, by offset: Int) {
+        let slots = menu.indices.filter { menu[$0] != .schedule }
+        guard let index = slots.firstIndex(where: { menu[$0] == item }),
+            slots.indices.contains(index + offset) else { return }
+        menu.swapAt(slots[index], slots[index + offset])
+    }
     var clocks: [ClockWidget] = []
     func validate() throws {
         if let radius, !(0...36).contains(radius) {
@@ -314,7 +370,7 @@ enum PasteIntent {
 extension Workspace {
     @discardableResult func addWidget(
         _ kind: WidgetKind, label: String = "", zone: String = ClockWidget.systemZone, display: UInt32 = 0,
-        background: Bool = true, always: Bool = false, area: CGRect? = nil, avoiding: CGRect? = nil
+        background: Bool = true, always: Bool = false, style: WidgetStyle = .standard, area: CGRect? = nil, avoiding: CGRect? = nil
     ) -> Bool {
         let city = zone == ClockWidget.systemZone ? "Local" :
             zone.split(separator: "/").last.map { String($0).replacingOccurrences(of: "_", with: " ") } ?? "Local"
@@ -325,7 +381,7 @@ extension Workspace {
             var widget = ClockWidget(
                 zone: zone, label: name, x: n < 6 ? 0.84 : 0.16,
                 y: 0.85 - Double(n % 6) * 0.14, display: display, kind: kind, background: background,
-                alwaysVisible: always)
+                alwaysVisible: always, style: style)
             if let area, let avoiding {
                 let occupied =
                     cfg.clocks.filter { $0.display == 0 || $0.display == display }.map { $0.frame(in: area) } + [
@@ -333,8 +389,9 @@ extension Workspace {
                     ]
                 // Prefer the nearest empty space under the bar, then search above and alongside it.
                 let candidates = (1...12).flatMap { row -> [CGPoint] in
-                    let dy = Double(row) * 98
-                    return [avoiding.midX, avoiding.midX - 224, avoiding.midX + 224].flatMap { x in
+                    let dy = (avoiding.height + widget.size.height) / 2 + 20 + Double(row - 1) * (widget.size.height + 20)
+                    let dx = widget.size.width + 20
+                    return [avoiding.midX, avoiding.midX - dx, avoiding.midX + dx].flatMap { x in
                         [CGPoint(x: x, y: avoiding.midY - dy), CGPoint(x: x, y: avoiding.midY + dy)]
                     }
                 }

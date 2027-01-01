@@ -47,40 +47,10 @@ final class LauncherController: NSObject, NSWindowDelegate {
     private(set) var hotkeyIssue: String?
     private var resizeTimer: Timer?
     private var resizeTarget: CGRect?
-    private var fadeTimer: Timer?
-    private var closing = false
-    var isVisible: Bool { panel?.isVisible == true && !closing }
+    private var dismissing = false
+    var isVisible: Bool { panel?.presented == true && !dismissing }
     private var motion: PanelMotion { demo ? .instant : .current }
 
-    private func fade(_ panel: NSPanel, to alpha: CGFloat) {
-        fadeTimer?.invalidate()
-        let start = CACurrentMediaTime()
-        let initial = panel.alphaValue
-        let seconds = min(motion.duration, alpha == 0 ? 0.095 : 0.14)
-        closing = alpha == 0
-        panel.ignoresMouseEvents = closing
-        func complete() {
-            if alpha == 0 { panel.orderOut(nil) }
-            panel.alphaValue = 1
-            panel.ignoresMouseEvents = false
-            closing = false
-        }
-        guard seconds > 0 else {
-            complete()
-            return
-        }
-        let timer = Timer(timeInterval: 1 / 90, repeats: true) { tick in
-            let t = (CACurrentMediaTime() - start) / seconds
-            if t >= 1 {
-                tick.invalidate()
-                complete()
-                return
-            }
-            panel.alphaValue = initial + (alpha - initial) * (1 - pow(1 - t, 3))
-        }
-        fadeTimer = timer
-        RunLoop.main.add(timer, forMode: .common)
-    }
     private func stopResizing() {
         resizeTimer?.invalidate()
         resizeTimer = nil
@@ -88,7 +58,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
     }
     private func setPanelFrame(_ frame: CGRect, panel: NSPanel) {
         let style = motion
-        let animate = isVisible && !dragging && style != .instant && style != .fade
+        let animate = isVisible && !dragging && style != .instant
         if animate && resizeTarget == frame { return }
         stopResizing()
         let from = panel.frame
@@ -130,11 +100,7 @@ final class LauncherController: NSObject, NSWindowDelegate {
             self?.syncGuides()
         }
         calculator.didChange = { [weak self] in self?.resize() }
-        catalogSubscription = Publishers.CombineLatest(
-            ApplicationCatalog.shared.$applications,
-            ApplicationCatalog.shared.$runningPaths
-        )
-        .receive(on: DispatchQueue.main).sink { [weak self] apps, _ in
+        catalogSubscription = ApplicationCatalog.shared.$applications.receive(on: DispatchQueue.main).sink { [weak self] apps in
             self?.model.prepareResults(apps: apps)
         }
     }
@@ -171,6 +137,8 @@ final class LauncherController: NSObject, NSWindowDelegate {
             switcharooLog("launcher: prewarm=\(String(format: "%.1f",(CACurrentMediaTime()-start)*1000))ms")
         }
     }
+    private var voiceDisplay: UInt32?
+    private(set) var voiceTarget: DictationTarget?
     private var voiceKey = VoiceShortcutState()
     private func voiceShortcut(pressed: Bool) {
         let voice = Dictation.shared
@@ -192,6 +160,9 @@ final class LauncherController: NSObject, NSWindowDelegate {
         if isVisible && model.route == .dictation && Dictation.shared.phase == .recording {
             Dictation.shared.finish(insert: true)
         } else if Dictation.shared.phase == .idle, Dictation.shared.download == nil {
+            let pointer = NSEvent.mouseLocation
+            voiceDisplay = NSScreen.screens.first { $0.frame.contains(pointer) }.map(Desktop.displayID)
+            voiceTarget = Workspace.shared.config.copyVoiceOnly == true ? nil : DictationTarget.capture()
             Dictation.shared.compact = true
             show(.dictation)
             Dictation.shared.scan(start: true)
@@ -222,7 +193,6 @@ final class LauncherController: NSObject, NSWindowDelegate {
     }
     func showSettings() {
         model.actionItem = nil
-        model.showingPinPicker = false
         show(.settings)
     }
     // Ordering out keeps the hosting view, its selection, scroll position and drafts alive.
@@ -236,41 +206,52 @@ final class LauncherController: NSObject, NSWindowDelegate {
     }
     func show(_ route: LauncherRoute = .search, preview: Bool = false, resume: Bool = false) {
         let start = CACurrentMediaTime()
+        let overlay = route == .dictation && Dictation.shared.compact
         let opening = !isVisible
         if opening {
-            if closing {
-                fadeTimer?.invalidate()
-                panel?.orderOut(nil)
-                closing = false
+            if let panel, panel.presentation.closing {
+                panel.orderOut(nil)
+                panel.presentation.cancel(panel)
             }
             // Keep the search session across dismissals. Refresh a calculation
             // without removing its last answer (notably dates and live rates).
-            if calculator.hasContent || calculator.pending {
+            if !overlay && (calculator.hasContent || calculator.pending) {
                 calculator.update(model.calculatorQuery, force: true)
             }
-            if let app = NSApp.delegate as? App, app.panel?.isVisible == true {
+            if let app = NSApp.delegate as? App, app.panel?.presented == true {
                 previousFocus.inherit(from: app.previousFocus)
                 actionTarget = previousFocus.applicationPID.map { WMTarget(pid: $0, windowID: nil) }
             } else {
-                actionTarget = WindowManager.shared.target()
+                actionTarget = overlay ? nil : WindowManager.shared.target()
                 previousFocus.capture(fallbackPID: WindowManager.shared.lastExternalPID)
             }
         }
-        if let app = NSApp.delegate as? App, app.panel?.isVisible == true { app.dismissPanel() }
+        if let app = NSApp.delegate as? App, app.panel?.presented == true { app.dismissPanel() }
         let beforePrepare = CACurrentMediaTime()
         prepare(preview: preview)
         let afterPrepare = CACurrentMediaTime()
-        ApplicationCatalog.shared.refresh()
-        model.open(route, resume: resume)
-        resize()
+        if !overlay { ApplicationCatalog.shared.refresh() }
+        // Position and lay out the pill before exposing the reused launcher
+        // window. Only the native opening transition runs for this handoff.
+        if overlay {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                model.open(route, resume: resume)
+                resize()
+                panel?.contentView?.layoutSubtreeIfNeeded()
+            }
+        } else {
+            model.open(route, resume: resume)
+            resize()
+        }
+        if route == .search && model.scope != .main && !preview {
+            model.scoped.update(model.query, scope: model.scope)
+        }
         let beforeOrder = CACurrentMediaTime()
         NSApp.activate(ignoringOtherApps: true)
-        if !preview { Desktop.shared.setLauncherVisible(true) }
-        if opening, let panel {
-            panel.alphaValue = motion == .instant ? 1 : 0
-            fade(panel, to: 1)
-        }
-        panel?.makeKeyAndOrderFront(nil)
+        if !preview { Desktop.shared.setLauncherVisible(!overlay) }
+        panel?.revealWindow(key: true, style: motion)
         syncGuides()
         let afterOrder = CACurrentMediaTime()
         panel?.contentView?.layoutSubtreeIfNeeded()
@@ -281,17 +262,15 @@ final class LauncherController: NSObject, NSWindowDelegate {
         )
     }
     func windowDidBecomeKey(_ notification: Notification) {
-        if model.route == .search && model.actionItem == nil && !model.showingPinPicker { focusSearch() }
+        if model.route == .search { focusSearch() }
         if model.route == .settings { model.focusGeneration += 1 }
     }
     func focusSearch() {
         guard panel?.isVisible == true, panel?.isKeyWindow == true, model.route == .search else { return }
-        func find(_ view: NSView) -> NSView? {
-            if view.identifier?.rawValue == "launcher-search" { return view }
-            for child in view.subviews { if let found = find(child) { return found } }
-            return nil
+        let id = model.actionItem == nil ? "launcher-search" : "actions-filter"
+        if let content = panel?.contentView, let field = LauncherSearchField.activeField(in: content, identifier: id) {
+            panel?.makeFirstResponder(field)
         }
-        if let content = panel?.contentView, let field = find(content) { panel?.makeFirstResponder(field) }
     }
     private func prepare(preview: Bool) {
         if panel == nil {
@@ -318,13 +297,19 @@ final class LauncherController: NSObject, NSWindowDelegate {
         }
     }
     func dismiss(restoreFocus: Bool = false, suspend: Bool = false) {
-        guard !closing, panel?.isVisible == true else { return }
+        guard isVisible else { return }
+        dismissing = true
+        voiceTarget = nil
         model.hide(suspend: suspend)
         calculator.suspendClock()
         finishDrag()
         if restoreFocus { previousFocus.restore() }
         stopResizing()
-        if let panel { fade(panel, to: 0) }
+        let overlay = model.route == .dictation && Dictation.shared.compact
+        panel?.dismissWindow(style: motion) {
+            if overlay { Dictation.shared.compact = false }
+        }
+        dismissing = false
         if !demo { Desktop.shared.setLauncherVisible(false) }
         guides.hide()
     }
@@ -336,8 +321,8 @@ final class LauncherController: NSObject, NSWindowDelegate {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.isVisible, !self.demo, let panel = self.panel,
                 !panel.isKeyWindow, panel.attachedSheet == nil, NSApp.modalWindow == nil,
-                NSApp.keyWindow == nil, self.model.actionItem == nil, !self.model.addingWidget,
-                !self.model.showingPinPicker, self.model.route != .dictation,
+                NSApp.keyWindow == nil, !self.model.addingWidget,
+                self.model.route != .dictation,
                 NSWorkspace.shared.frontmostApplication?.activationPolicy == .regular else { return }
             self.returningKey = true
             panel.makeKey()
@@ -353,25 +338,46 @@ final class LauncherController: NSObject, NSWindowDelegate {
         guides.update(frame: barFrame ?? composerFrame(in: panel.frame), screen: panel.screen)
     }
     func resize() {
-        guard let panel, !dragging else { return }
+        guard let panel, !dragging, !dismissing, !panel.presentation.closing else { return }
+        let voice = Dictation.shared
+        let overlay = model.route == .dictation && voice.compact
+        panel.hasShadow = !overlay
+        if overlay, let display = NSScreen.screens.first(where: { Desktop.displayID($0) == voiceDisplay }) ?? NSScreen.main {
+            let frame = LauncherPlacement.voiceFrame(screen: display.frame, workArea: display.visibleFrame,
+                live: voice.showsLiveText)
+            if abs(panel.frame.minY - frame.minY) > 1 || !panel.isVisible {
+                stopResizing()
+                panel.setFrame(frame, display: false)
+            } else {
+                setPanelFrame(frame, panel: panel)
+            }
+            return
+        }
         let savedScreen = position.flatMap { saved in
             NSScreen.screens.first { Self.displayID($0) == saved.displayID }
         }
         guard let screen = (panel.isVisible && barFrame != nil ? panel.screen : savedScreen) ?? NSScreen.main
         else { return }
+        if model.route == .explorer {
+            setPanelFrame(ExplorerGeometry.frame(in: screen.visibleFrame), panel: panel)
+            return
+        }
         let hasResults = model.showingCommands || !model.query.isEmpty
         let showsCalculation = calculator.hasContent
         let count =
-            hasResults && !showsCalculation && model.route == .search
+            model.scope == .main && hasResults && !showsCalculation && model.route == .search
             ? model.results(
                 apps: ApplicationCatalog.shared.applications
             ).count : 0
         let barSize = LauncherPlacement.barSize
         let preferred: CGFloat
         switch model.route {
-        case .search: preferred = barSize.height + model.searchHeight(calculator, count: count)
+        case .search:
+            preferred = model.actionsHeight ?? (barSize.height + (model.scope == .main
+                ? model.searchHeight(calculator, count: count) : ScopedResults.height))
+        case .calculator: preferred = calculator.workspaceHeight
         case .settings: preferred = model.settingsHeight
-        case .dictation: preferred = Dictation.shared.compact ? 72 : 400
+        case .dictation: preferred = 400
         case .timers: preferred = CountdownModel.shared.panelHeight
         case .snippets: preferred = 430
         default: preferred = 600
@@ -392,17 +398,20 @@ final class LauncherController: NSObject, NSWindowDelegate {
             // A tall editor can borrow space across the anchor. Returning always restores the exact bar.
             frame.size.height = preferred
             if !expansion.upward { frame.origin.y = expansion.bar.maxY - preferred }
-            if ![.settings, .dictation, .snippets, .timers].contains(model.route) {
+            if ![.calculator, .settings, .dictation, .snippets, .timers].contains(model.route) {
                 frame.origin.x = anchor.midX - 350
                 frame.size.width = 700
-            }
-            if model.route == .dictation && Dictation.shared.compact {
-                frame.size.width = Dictation.shared.showsLiveText ? 492 : 334
-                frame.origin.x = anchor.midX - frame.width / 2
             }
             frame = LauncherPlacement.clamp(frame, to: screen.visibleFrame)
         }
         setPanelFrame(frame, panel: panel)
+    }
+    func resizeExplorer(to size: CGSize, save: Bool) {
+        guard model.route == .explorer, let panel, let area = panel.screen?.visibleFrame else { return }
+        stopResizing()
+        let frame = ExplorerGeometry.frame(in: area, size: size)
+        panel.setFrame(frame, display: true)
+        if save { ExplorerGeometry.save(frame.size, key: "explorer.panel") }
     }
     private static func displayID(_ screen: NSScreen) -> UInt32 {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0

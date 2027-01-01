@@ -18,34 +18,45 @@ final class WindowIndex {
     private var snapshots: [pid_t: Snapshot] = [:]
     private var icons: [pid_t: (NSRunningApplication, NSImage)] = [:]
     private var busy = Set<pid_t>()
+    private var runningApps: [NSRunningApplication]?
+    private var runningObserver: NSKeyValueObservation?
     private let queue = OperationQueue()
     private init() {
         queue.maxConcurrentOperationCount = 4
         queue.qualityOfService = .userInitiated
     }
     private var apps: [NSRunningApplication] {
-        NSWorkspace.shared.runningApplications.filter {
+        if let runningApps { return runningApps.filter { !$0.isTerminated } }
+        let result = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && !$0.isTerminated
                 && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
                 && !isSystemHelperPath($0.bundleURL?.path ?? "")
         }
+        if runningObserver != nil { runningApps = result }
+        return result
     }
     func start() {
+        runningObserver = NSWorkspace.shared.observe(\.runningApplications, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.runningApps = nil }
+        }
         refresh()
         // Prime WindowServer and AppKit metadata after startup, before a hotkey.
         DispatchQueue.main.async { _ = self.rows() }
-        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification]
+        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
+                     NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification]
         {
             NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) {
                 [weak self] note in
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
                 if app?.processIdentifier == ProcessInfo.processInfo.processIdentifier { return }
+                self?.runningApps = nil
                 self?.refresh(only: app?.processIdentifier)
             }
         }
     }
     private static func collect(_ pid: pid_t) -> [Entry]? {
-        guard let windows = axWindows(pid), !windows.isEmpty else { return nil }
+        guard let windows = axWindows(pid) else { return nil }
+        if windows.isEmpty { return [] }
         var entries = [Entry]()
         for window in windows {
             AXUIElementSetMessagingTimeout(window, 0.08)
@@ -55,10 +66,14 @@ final class WindowIndex {
             guard let role = values[kAXRoleAttribute] as? String else { continue }
             let title = values[kAXTitleAttribute] as? String ?? ""
             let full = values["AXFullScreen"] as? Bool == true
-            let standard = WindowEligibility.document(role: role, subrole: values[kAXSubroleAttribute] as? String,
-                fullscreen: full, main: values[kAXMainAttribute] as? Bool == true,
-                hasTitle: !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                hasControls: values[kAXCloseButtonAttribute] != nil || values[kAXMinimizeButtonAttribute] != nil)
+            let subrole = values[kAXSubroleAttribute] as? String
+            let main = values[kAXMainAttribute] as? Bool == true
+            let hasTitle = !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let controls = values[kAXCloseButtonAttribute] != nil || values[kAXMinimizeButtonAttribute] != nil
+            let standard = WindowEligibility.document(role: role, subrole: subrole, fullscreen: full,
+                main: main, hasTitle: hasTitle, hasControls: controls)
+                || (role == kAXWindowRole && WindowEligibility.switchableDialog(
+                    subrole: subrole, main: main, hasTitle: hasTitle, hasControls: controls))
             entries.append(Entry(id: id, title: title, fullscreen: full, standard: standard))
         }
         return entries.isEmpty ? nil : entries
@@ -67,14 +82,13 @@ final class WindowIndex {
         guard AXIsProcessTrusted() else { return }
         icons = icons.filter { !$0.value.0.isTerminated }
         snapshots = snapshots.filter { !$0.value.app.isTerminated }
+        let now = CACurrentMediaTime()
         for app in apps {
             let pid = app.processIdentifier
-            guard only == nil || only == pid, busy.insert(pid).inserted else { continue }
+            guard only == nil || only == pid else { continue }
+            if only == nil, let snap = snapshots[pid], now - snap.stamp < 0.32 { continue }
+            guard busy.insert(pid).inserted else { continue }
             if icons[pid] == nil, let icon = app.icon { icons[pid] = (app, icon) }
-            if only == nil, let snap = snapshots[pid], CACurrentMediaTime() - snap.stamp < 0.32 {
-                busy.remove(pid)
-                continue
-            }
             queue.addOperation {
                 let entries = Self.collect(pid)
                 DispatchQueue.main.async {
@@ -92,16 +106,21 @@ final class WindowIndex {
         let now = CACurrentMediaTime()
         let recent = snapshots.filter { !$0.value.app.isTerminated && now - $0.value.stamp < 600 }
         var confirmed = [pid_t: [CGWindowID: Entry]]()
-        var hasDocuments = Set<pid_t>()
+        var retained = [pid_t: [Entry]]()
         for (pid, snap) in recent {
             for entry in snap.entries {
                 confirmed[pid, default: [:]][entry.id] = entry
-                if entry.standard { hasDocuments.insert(pid) }
+                if entry.standard && WindowEligibility.keepMissing(fullscreen: entry.fullscreen, age: now - snap.stamp) {
+                    retained[pid, default: []].append(entry)
+                }
             }
         }
         var seen = Set<CGWindowID>()
-        var visible = [WindowRecord]()
+        var visible = [(Int, WindowRecord)]()
         var other = [pid_t: [WindowRecord]]()
+        var provisional = [pid_t: (candidate: WindowEligibility.Candidate, title: String, order: Int)]()
+        var represented = Set<pid_t>()
+        let displays = NSScreen.screens.map { $0.frame.size }
         let own = ProcessInfo.processInfo.processIdentifier
         func row(_ app: NSRunningApplication, _ id: CGWindowID, _ title: String) -> WindowRecord {
             let pid = app.processIdentifier
@@ -113,7 +132,7 @@ final class WindowIndex {
         // A single ordered WindowServer snapshot contains both sets. Preserve
         // relative visible z-order and group the rest by activation recency.
         let list = CGWindowListCopyWindowInfo([.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        for info in list {
+        for (order, info) in list.enumerated() {
             guard info[kCGWindowLayer as String] as? Int == 0,
                 let pid = info[kCGWindowOwnerPID as String] as? pid_t,
                 let id = info[kCGWindowNumber as String] as? CGWindowID, id != 0,
@@ -130,48 +149,49 @@ final class WindowIndex {
                 if let entry {
                     guard entry.standard else { continue }
                 } else {
+                    guard retained[pid] == nil, !represented.contains(pid) else { continue }
                     let bounds = info[kCGWindowBounds as String] as? [String: CGFloat] ?? [:]
                     let size = CGSize(width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0)
-                    guard WindowEligibility.unconfirmed(size: size,
+                    let candidate = WindowEligibility.Candidate(id: id, size: size,
                         alpha: info[kCGWindowAlpha as String] as? Double ?? 1,
-                        hasTitle: !title.isEmpty, hasDocuments: hasDocuments.contains(pid),
-                        fresh: recent[pid].map { now - $0.stamp < 1 } ?? false, onScreen: onScreen)
-                    else { continue }
+                        hasTitle: !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                        onScreen: onScreen, fillsDisplay: displays.contains(size))
+                    if candidate.preferred(over: provisional[pid]?.candidate) {
+                        provisional[pid] = (candidate, title, order)
+                    }
+                    continue
                 }
                 item = row(app, id, entry?.title.nonEmpty ?? title)
             }
             seen.insert(id)
-            if onScreen { visible.append(item) } else { other[pid, default: []].append(item) }
+            represented.insert(pid)
+            if onScreen { visible.append((order, item)) } else { other[pid, default: []].append(item) }
         }
-        var result = visible
-        var represented = Set(visible.map(\.pid))
+
+        for (pid, fallback) in provisional where !represented.contains(pid) {
+            guard let app = lookup[pid] else { continue }
+            let item = row(app, fallback.candidate.id, fallback.title)
+            if fallback.candidate.onScreen { visible.append((fallback.order, item)) }
+            else { other[pid] = [item] }
+            represented.insert(pid)
+        }
+        var result = visible.sorted { $0.0 < $1.0 }.map(\.1)
         result += other[own] ?? []
         for app in live.sorted(by: {
             ActivationMRU.shared.rank($0.processIdentifier) < ActivationMRU.shared.rank($1.processIdentifier)
         }) {
             let pid = app.processIdentifier
-            let offscreen = other[pid] ?? []
-            result += offscreen
-            if !offscreen.isEmpty { represented.insert(pid) }
-            // Fullscreen Spaces can omit a window from *both* CG lists.
-            if let snap = recent[pid] {
-                for e in snap.entries where e.standard
-                    && WindowEligibility.keepMissing(fullscreen: e.fullscreen, age: now - snap.stamp)
-                    && seen.insert(e.id).inserted {
-                    result.append(row(app, e.id, e.title))
-                    represented.insert(pid)
-                }
+            result += other[pid] ?? []
+            // Other Spaces can omit fullscreen documents from WindowServer.
+            for entry in retained[pid] ?? [] where seen.insert(entry.id).inserted {
+                result.append(row(app, entry.id, entry.title))
+                represented.insert(pid)
             }
-            if !represented.contains(pid), recent[pid] == nil || hasDocuments.contains(pid) {
-                result.append(row(app, 0, ""))
-            }
+            // An AX reply containing only panels is not evidence that the app
+            // is closed. Keep exactly one activation target when no window wins.
+            if !represented.contains(pid) { result.append(row(app, 0, "")) }
         }
-        let meaningful = Set(result.filter { !$0.title.isEmpty || confirmed[$0.pid]?[$0.windowID] != nil }.map(\.pid))
-        var blank = Set<pid_t>()
-        return result.filter {
-            if !$0.title.isEmpty || confirmed[$0.pid]?[$0.windowID] != nil { return true }
-            return !meaningful.contains($0.pid) && blank.insert($0.pid).inserted
-        }
+        return result
     }
 }
 extension String {

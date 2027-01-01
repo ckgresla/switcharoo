@@ -29,7 +29,7 @@ import Foundation
         let names = ["find-my":"Find My","finder":"Finder","other":"Other"]
         var usage = LauncherUsage()
         func matches(_ query: String,_ saved: LauncherUsage) -> [String] {
-            let ordered = saved.ranked(available:["find-my","finder","other"],fallback:[])
+            let ordered = saved.ranked(available:["find-my","finder","other"])
             return LauncherSearch.matchingIndices(query,in:ordered.map { (names[$0]!,"") }).map { ordered[$0] }
         }
         precondition(matches("find",usage).first == "find-my")
@@ -41,6 +41,11 @@ import Foundation
         precondition(matches("find",usage).first == "find-my","ranking adapts to later choices")
         precondition(matches("finder",usage).first == "finder","exact name wins over usage")
         precondition(matches("zzzzz",usage).isEmpty,"usage never introduces unrelated results")
+        let keys = [SearchKey("Calendar", ""), SearchKey("Lens", ""), SearchKey("Photos", "")]
+        precondition(SearchKey.matches("le", in: keys, favoriteCount: 1) == [0, 1], "favorite leads partial matches")
+        precondition(SearchKey.matches("lens", in: keys, favoriteCount: 1) == [1], "unrelated favorites never appear")
+        let exact = [SearchKey("Calendar Pro", ""), SearchKey("Calendar", "")]
+        precondition(SearchKey.matches("calendar", in: exact, favoriteCount: 1) == [1, 0], "exact title still wins")
         let suite = "switcharoo.search-tests." + UUID().uuidString
         let defaults = UserDefaults(suiteName:suite)!
         defer { defaults.removePersistentDomain(forName:suite) }
@@ -60,6 +65,6 @@ import Foundation
         for (input,expected) in valid { precondition(LauncherSearch.webURL(input)?.absoluteString == expected,"URL: " + input) }
         let invalid = ["finder","now","1 + 2","3.14","1.5gb","2.5m","hello world.com","https://","javascript:alert(1)","file:///tmp/a","mailto:a@example.com","https://user:pass@example.com","https://example.com:99999","example..com","https://example.com\nother.com"]
         for input in invalid { precondition(LauncherSearch.webURL(input) == nil,"not a web address: " + input) }
-        print("40 application-name, catalog, learned ranking, and URL checks passed")
+        print("43 application-name, catalog, learned ranking, and URL checks passed")
     }
 }

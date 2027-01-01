@@ -12,6 +12,7 @@
   <key>CFBundleVersion</key>              <string>2</string>
   <key>LSUIElement</key>                  <true/>
   <key>LSMinimumSystemVersion</key>       <string>14.0</string>
+  <key>NSAudioCaptureUsageDescription</key><string>Show the current player’s audio levels while the Music widget is visible. Switcharoo does not save audio.</string>
   <key>NSMicrophoneUsageDescription</key><string>Record speech for on-device transcription when you start dictation.</string>
   <key>NSCalendarsFullAccessUsageDescription</key><string>Switcharoo shows your schedule and meeting links from your macOS calendars.</string>
   <key>NSHighResolutionCapable</key>      <true/>

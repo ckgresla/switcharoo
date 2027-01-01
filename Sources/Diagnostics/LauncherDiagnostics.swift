@@ -4,6 +4,16 @@ import SwiftUI
 /// Renders both existing switcher modes from the same sample rows and production view.
 enum LauncherDiagnostics {
     static let timers = CountdownModel.sample()
+    static let exampleFiles: [SearchHit] = {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return [("Documents/Design/Studio lighting.pdf", SearchHit.Kind.name),
+                ("Library/Mobile Documents/com~apple~CloudDocs/Design/Studio references", .name),
+                ("Downloads/Studio floor plan.png", .name),
+                ("Documents/Projects/Field notes.md", .content),
+                ("Documents/Spaces/Workshop layout.pdf", .related)]
+            .map { SearchHit(file: home.appendingPathComponent($0.0, isDirectory: false), kind: $0.1,
+                             folder: $0.0.hasSuffix("references")) }
+    }()
     /// Documentation captures use production views offscreen, with sample data and
     /// isolated launcher preferences. No hotkeys, calendar access, or focus changes.
     static func renderReadme() {
@@ -12,7 +22,6 @@ enum LauncherDiagnostics {
         CalculatorEngine.shared.prewarm()
         let model = LauncherModel()
         model.usage = LauncherUsage()
-        model.recentApps = []
         model.showingCommands = false
         let calculator = CalculatorModel()
         let panel = NSPanel(
@@ -49,7 +58,7 @@ enum LauncherDiagnostics {
             ) async {
                 panel.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                 let width: CGFloat =
-                    [.search, .settings, .dictation, .snippets, .timers].contains(model.route) ? 600 : 700
+                    [.search, .settings, .dictation, .snippets, .timers, .calculator].contains(model.route) ? 600 : 700
                 panel.setContentSize(.init(width: width, height: height))
                 try? await Task.sleep(nanoseconds: fast ? 38_000_000 : 330_000_000)
                 precondition(!panel.isVisible)
@@ -59,7 +68,81 @@ enum LauncherDiagnostics {
                 try? rep.representation(using: .png, properties: [:])?.write(
                     to: URL(fileURLWithPath: "/tmp/switcharoo-readme-" + name + ".png"))
             }
-            model.usage.pinned = []
+            if CommandLine.arguments.contains("--adaptive-preview") {
+                Workspace.shared.edit { $0.motion = .instant }
+                model.navigate(.calculator)
+                for (label, query) in [("empty", ""), ("date-answer", "today"), ("sine", "sin(x)"),
+                                       ("compare", "sin(x); cos(x)"), ("circle", "x²+y²=4"),
+                                       ("parameter", "a*x² + b"), ("unit", "8 km in mi")] {
+                    model.query = query
+                    try? await Task.sleep(for: .milliseconds(450))
+                    precondition(calculator.query == query)
+                    if calculator.plotting {
+                        precondition(calculator.graph.curves.first?.points.isEmpty == false && calculator.answer == nil)
+                    } else if !query.isEmpty {
+                        precondition(calculator.canCopy && calculator.graph.curves.isEmpty)
+                    }
+                    await capture(label, calculator.workspaceHeight)
+                    await capture(label + "-dark", calculator.workspaceHeight, dark: true)
+                }
+                model.navigate(.search)
+                model.query = "sin(x)"
+                await capture("inline-graph", 416)
+                model.query = "toggle system appearance"
+                await capture("toggle-system", LauncherPlacement.barSize.height + 112)
+                model.query = "what in tarnation"
+                await capture("free-text", LauncherPlacement.barSize.height + 112)
+                precondition(model.composerIntent(calculator, apps: ApplicationCatalog.shared.applications) == .freeText)
+                model.query = "studio"
+                precondition(model.cycleScope(1))
+                await capture("file-mode", LauncherPlacement.barSize.height + ScopedResults.height)
+                await capture("file-mode-dark", LauncherPlacement.barSize.height + ScopedResults.height, dark: true)
+                precondition(model.cycleScope(-1) && model.scope == .main && model.query == "studio")
+                model.query = ""
+                Workspace.shared.edit { $0.motion = .smooth }
+                model.navigate(.settings)
+                model.openSection("Tab modes")
+                await capture("tab-modes", model.settingsHeight)
+                model.openSection("Animations")
+                try? await Task.sleep(for: .seconds(1.7))
+                await capture("animation-stage", model.settingsHeight)
+                await capture("animation-stage-dark", model.settingsHeight, dark: true)
+                await component("overlay", CompactVoice(voice: .shared, preview: true)
+                    .background(.white, in: Capsule()), width: 172, height: 40)
+                await component("overlay-dark", CompactVoice(voice: .shared, preview: true)
+                    .background(Color(white: 0.137), in: Capsule()).environment(\.colorScheme, .dark), width: 172, height: 40)
+                await component("listening", CompactVoice(voice: .shared, preview: true,
+                    sample: "Let’s move the design review to Friday morning.")
+                    .background(.white, in: RoundedRectangle(cornerRadius: 24)), width: 392, height: 116)
+                await component("transcribing", CompactVoice(voice: .shared, preview: true, working: true)
+                    .background(.white, in: Capsule()), width: LauncherPlacement.voicePill.width, height: LauncherPlacement.voicePill.height)
+                await component("processing-live", CompactVoice(voice: .shared, preview: true,
+                    sample: "Let’s move the design review to Friday morning.", working: true)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 24)), width: 392, height: 116)
+                let demoClock = ClockWidget(zone: ClockWidget.systemZone, label: "Music", kind: .music)
+                for dark in [false, true] {
+                    let theme = dark ? "dark" : "light"
+                    await component("music-" + theme, MusicCard(player: .example, clock: demoClock)
+                        .environment(\.colorScheme, dark ? .dark : .light),
+                        width: demoClock.size.width, height: demoClock.size.height)
+                    await component("player-" + theme, MusicCard(player: .example, clock: demoClock, expanded: true)
+                        .environment(\.colorScheme, dark ? .dark : .light),
+                        width: MusicCard.openSize.width, height: MusicCard.openSize.height)
+                }
+                model.openSection("General")
+                await capture("general-infill", model.settingsHeight)
+                await component("widget-picker", WidgetComposer(close: {}).background(.white, in: RoundedRectangle(cornerRadius: 19)),
+                    width: 316, height: 450)
+                await component("clock-styles", HStack(spacing: 24) {
+                    ForEach(WidgetStyle.allCases, id: \.self) { style in
+                        ClockFace(clock: ClockWidget(zone: ClockWidget.systemZone, label: "Local", style: style))
+                    }
+                }.frame(width: 730, height: 158).background(Color(white: 0.93)), width: 730, height: 158)
+                print("Offscreen adaptive calculator, voice and clock preview checks passed")
+                NSApp.terminate(nil)
+                return
+            }
+            model.usage.favorites = []
             for corner in CornerStyle.allCases {
                 Workspace.shared.edit { $0.corners = corner }
                 await capture(corner.rawValue, 72)
@@ -142,7 +225,7 @@ enum LauncherDiagnostics {
             Workspace.shared.usePreset(.rounded)
             await component(
                 "picker", WidgetComposer(close: {}).background(.white, in: RoundedRectangle(cornerRadius: 19)),
-                width: 316, height: 254)
+                width: 316, height: 450)
             await component(
                 "clock", ClockFace(clock: ClockWidget(zone: "Europe/London", label: "London", kind: .clock)),
                 width: 204, height: 78)
@@ -230,10 +313,10 @@ enum LauncherDiagnostics {
             history.draft += " Include the latest sketches."
             await capture("edit-voice", 400)
             history.visible = false
-            await component("recording", CompactVoice(voice: .shared, preview: true).background(.white, in: RoundedRectangle(cornerRadius: 25)), width: 334, height: 72)
+            await component("recording", CompactVoice(voice: .shared, preview: true).background(.white, in: Capsule()), width: 172, height: 40)
             for (index, line) in ["The meeting starts", "The meeting starts at nine tomorrow morning."].enumerated() {
                 await component("live-\(index)", CompactVoice(voice: .shared, preview: true, sample: line)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 25)), width: 492, height: 72)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 24)), width: 392, height: 116)
             }
             model.navigate(.schedule)
             await capture("schedule")
@@ -294,6 +377,8 @@ enum LauncherDiagnostics {
         }
         view.quickMode = true
         capture("command-tab")
+        capture("quick", appearance: .aqua)
+        capture("quick-dark", appearance: .darkAqua)
         view.quickMode = false
         capture("option-tab")
         capture("window-search", appearance: .aqua)

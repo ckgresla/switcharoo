@@ -30,6 +30,7 @@ struct SwitcharooSettingsView: View {
     @ObservedObject var model: LauncherModel
     @ObservedObject private var workspace = Workspace.shared
     @ObservedObject private var shortcuts = AppShortcuts.shared
+    @ObservedObject private var shade = MenuShade.shared
     @ObservedObject private var voice = Dictation.shared
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var appearance = SwitcharooAppearance.saved
@@ -48,8 +49,7 @@ struct SwitcharooSettingsView: View {
     }
     private func changeMenu(_ item: MenuCommand, offset: Int) {
         workspace.edit { cfg in
-            guard let i = cfg.menu.firstIndex(of: item), cfg.menu.indices.contains(i + offset) else { return }
-            cfg.menu.swapAt(i, i + offset)
+            cfg.moveMenuItem(item, by: offset)
         }
     }
     private var rows: [PreferenceRow] {
@@ -57,7 +57,8 @@ struct SwitcharooSettingsView: View {
         case "Animations":
             return PanelMotion.allCases.map { option in
                 PreferenceRow(
-                    title: option.rawValue.capitalized, symbol: "play",
+                    title: option.rawValue.capitalized, symbol: "",
+                    value: "\(Int((option.duration * 1000).rounded())) ms",
                     enabled: option == (config.motion ?? .smooth), choice: true
                 ) {
                     workspace.edit { $0.motion = option }
@@ -75,7 +76,22 @@ struct SwitcharooSettingsView: View {
                         }
                     }
                 }
-            }
+            } + [page("Tab modes", "arrow.right.to.line")]
+        case "Tab modes":
+            return [
+                PreferenceRow(title: "Files", symbol: "folder", enabled: config.filesMode != false) {
+                    workspace.edit { $0.filesMode = config.filesMode == false }
+                },
+                PreferenceRow(title: "Snippets", symbol: "text.quote", enabled: config.snippetsMode == true) {
+                    workspace.edit { $0.snippetsMode = config.snippetsMode != true }
+                },
+                PreferenceRow(title: "Search file contents", symbol: "doc.text", enabled: config.fileContents != false) {
+                    workspace.edit { $0.fileContents = config.fileContents == false }
+                },
+                PreferenceRow(title: "Semantic file matches", symbol: "sparkle.magnifyingglass", enabled: config.relatedFiles != false) {
+                    workspace.edit { $0.relatedFiles = config.relatedFiles == false }
+                },
+            ]
         case "Shortcuts":
             return AppShortcutID.allCases.map { id in
                 PreferenceRow(
@@ -86,7 +102,16 @@ struct SwitcharooSettingsView: View {
                 }
             }
         case "Menu bar":
-            return (config.menu + MenuCommand.allCases.filter { !config.menu.contains($0) }).map { item in
+            var controls = [
+                PreferenceRow(title: "Hidden Bar", symbol: "menubar.rectangle", enabled: config.hiddenBar == true) {
+                    workspace.edit { $0.hiddenBar = $0.hiddenBar != true }
+                }
+            ]
+            if config.hiddenBar == true {
+                controls.append(PreferenceRow(title: "Show All Menu Bar Icons", symbol: "chevron.left",
+                    value: shade.collapsed ? "Hidden" : "Visible") { shade.showAll() })
+            }
+            return controls + (config.visibleMenu + MenuCommand.allCases.filter { $0 != .schedule && !config.menu.contains($0) }).map { item in
                 PreferenceRow(
                     title: item.label, symbol: "menubar.rectangle", enabled: config.menu.contains(item), menu: item
                 ) {
@@ -187,6 +212,11 @@ struct SwitcharooSettingsView: View {
                 .init(title: "Show time in bar", symbol: "clock", enabled: config.showTime) {
                     workspace.edit { $0.showTime.toggle() }
                 },
+                .init(title: "Bar clock", symbol: "clock.badge.checkmark", value: (config.barClockStyle ?? .standard).rawValue.capitalized) {
+                    let styles = WidgetStyle.allCases
+                    let i = styles.firstIndex(of: config.barClockStyle ?? .standard) ?? 1
+                    workspace.edit { $0.barClockStyle = styles[(i + 1) % styles.count] }
+                },
                 .init(title: "Reload configuration", symbol: "arrow.clockwise") { workspace.reload() },
                 .init(title: "Show configuration in Finder", symbol: "folder") {
                     guard let folder = workspace.directory else { return }
@@ -211,6 +241,9 @@ struct SwitcharooSettingsView: View {
                     workspace.usePreset(
                         CornerStyle.allCases.first(where: { $0.radius == workspace.currentRadius })?.next
                             ?? .rounded)
+                },
+                .init(title: "Corner infill", symbol: "rectangle.inset.filled", enabled: config.cornerInfill == true) {
+                    workspace.edit { $0.cornerInfill = $0.cornerInfill != true }
                 },
                 .init(title: "Open at login", symbol: "power", enabled: launchAtLogin) {
                     setLogin(!launchAtLogin)
@@ -247,6 +280,7 @@ struct SwitcharooSettingsView: View {
     private var message: String {
         if !workspace.issue.isEmpty { return workspace.issue }
         switch section {
+        case "Menu bar": return shade.message
         case "Shortcuts": return shortcuts.message
         case "Voice": return voice.issue
         case "Animations" where reduced: return "Reduce Motion is enabled in macOS."
@@ -279,6 +313,11 @@ struct SwitcharooSettingsView: View {
                 model: model, back: model.back,
                 move: { selected = SettingsNavigation.step(selected, by: $0, count: filtered.count) },
                 submit: submit, adjust: adjust)
+            if section == "Animations", items.indices.contains(selected),
+               let style = PanelMotion(rawValue: items[selected].title.lowercased()) {
+                MotionSample(style: style, radius: workspace.currentRadius)
+                    .padding(.horizontal, 14).padding(.bottom, 12)
+            }
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 1) {
@@ -287,7 +326,7 @@ struct SwitcharooSettingsView: View {
                             setting(row, index: index).id(row.id)
                                 .padding(
                                     .top,
-                                    section == "General" && model.settingsFilter.isEmpty && index == 5 ? 12 : 0)
+                                    section == "General" && model.settingsFilter.isEmpty && index == 6 ? 12 : 0)
                         }
                     }.padding(.horizontal, 14).padding(.bottom, 8)
                 }.scrollIndicators(.hidden)
@@ -315,8 +354,8 @@ struct SwitcharooSettingsView: View {
                 .padding(.horizontal, 30).frame(height: 42)
         }.font(.system(size: 15))
             .onChange(of: model.settingsFilter) { _, _ in selected = 0 }
-            .onChange(of: section) { _, _ in
-                selected = 0
+            .onChange(of: section, initial: true) { _, current in
+                selected = current == "Animations" ? (filtered.firstIndex { $0.enabled == true } ?? 0) : 0
                 recording = nil
             }
             .animation(motion.animation, value: section)
@@ -329,16 +368,14 @@ struct SwitcharooSettingsView: View {
                 row.action()
             } label: {
                 HStack(spacing: 13) {
-                    if section == "Animations", let style = PanelMotion(rawValue: row.title.lowercased()) {
-                        MotionSample(style: style, active: index == selected)
-                    } else {
+                    if !row.symbol.isEmpty {
                         Image(systemName: row.symbol).font(.system(size: 16)).frame(width: 22).foregroundStyle(
                             .secondary)
                     }
                     Text(row.title).lineLimit(1)
                     Spacer()
                     if !row.value.isEmpty, row.title != "Corners", row.title != "Animations",
-                        row.title != "Appearance", row.title != "Launcher",
+                        row.title != "Appearance", row.title != "Launcher", row.title != "Bar clock",
                         recording == nil || row.shortcut != recording
                     {
                         Text(row.value).font(.system(size: 14)).foregroundStyle(.secondary)
@@ -355,7 +392,7 @@ struct SwitcharooSettingsView: View {
                     }
                 ).frame(width: 166, height: 28)
             }
-            if let item = row.menu, let i = config.menu.firstIndex(of: item) {
+            if let item = row.menu, let i = config.visibleMenu.firstIndex(of: item) {
                 Button {
                     changeMenu(item, offset: -1)
                 } label: {
@@ -365,7 +402,7 @@ struct SwitcharooSettingsView: View {
                     changeMenu(item, offset: 1)
                 } label: {
                     Image(systemName: "chevron.down")
-                }.disabled(i + 1 == config.menu.count).help("Move down")
+                }.disabled(i + 1 == config.visibleMenu.count).help("Move down")
             }
             if row.title == "Corners" {
                 RadiusTrack()
@@ -398,6 +435,13 @@ struct SwitcharooSettingsView: View {
                             }.modifier(OptionPill(active: appearance == option))
                         }.accessibilityAddTraits(appearance == option ? .isSelected : [])
                     }
+                }
+            } else if row.title == "Bar clock" {
+                ForEach(WidgetStyle.allCases, id: \.self) { style in
+                    let active = style == (config.barClockStyle ?? .standard)
+                    Button { workspace.edit { $0.barClockStyle = style } } label: {
+                        BarTime(style: style).modifier(OptionPill(active: active))
+                    }.help(style.rawValue.capitalized).accessibilityAddTraits(active ? .isSelected : [])
                 }
             } else if row.title == "Launcher" {
                 HStack(spacing: 2) {
@@ -456,8 +500,6 @@ struct SettingsHeader: View {
     let move: (Int) -> Void
     let submit: (NSEvent.ModifierFlags) -> Void
     var adjust: ((Int) -> Bool)? = nil
-    @State private var hoveringFilter = false
-    private var showFilter: Bool { hoveringFilter || model.filterPinned || !model.settingsFilter.isEmpty }
     var body: some View {
         HStack(spacing: 11) {
             Button(action: back) {
@@ -470,26 +512,8 @@ struct SettingsHeader: View {
             Text(model.settingsSection).lineLimit(1).font(.system(size: 16)).foregroundStyle(.secondary)
             LauncherDragArea().frame(minWidth: 12, maxWidth: .infinity, maxHeight: .infinity)
             if filtering {
-                HStack(spacing: 0) {
-                    Button {
-                        model.filterPinned = true
-                        model.focusGeneration += 1
-                    } label: {
-                        Image(systemName: "magnifyingglass").font(.system(size: 15, weight: .medium))
-                            .frame(width: 34, height: 34)
-                    }.buttonStyle(.plain).keyboardShortcut("f").accessibilityLabel("Filter settings")
-                    // Keep the native editor mounted, even at rest. Typing, arrows
-                    // and Return must work before the pointer enters the toolbar.
-                    LauncherSearchField(
-                        text: $model.settingsFilter, focusGeneration: model.focusGeneration,
-                        move: move,
-                        submit: submit, escape: back, filtering: true, adjust: adjust
-                    ).frame(width: 126, height: 30).frame(width: showFilter ? 126 : 1, alignment: .leading)
-                        .clipped().opacity(showFilter ? 1 : 0).allowsHitTesting(showFilter)
-                }
-                .background(.primary.opacity(showFilter ? 0.055 : 0), in: Capsule())
-                .contentShape(Rectangle()).onHover { hoveringFilter = $0 }
-                .animation(PanelMotion.current.animation, value: showFilter)
+                LauncherFilter(model: model, text: $model.settingsFilter, pinned: $model.filterPinned,
+                               name: "settings", back: back, move: move, submit: submit, adjust: adjust)
             }
         }.padding(.leading, 16).padding(.trailing, 24).frame(height: 68)
     }
@@ -506,26 +530,81 @@ private struct OptionPill: ViewModifier {
     }
 }
 
+/// Preview progress is sampled directly so even a saved Instant preference
+/// can preview other styles. Stop drawing frames when the example settles.
+extension PanelMotion {
+    var previewDuration: Double { 0.70 + duration * 2 + exitDuration }
+    func previewAmount(at time: Double) -> Double {
+        if time < 0 { return 1 }
+        if time < duration { return progress(time / duration) }
+        let closing = time - duration - 0.46
+        if closing < 0 { return 1 }
+        if closing < exitDuration { return 1 - progress(closing / exitDuration) }
+        let opening = closing - exitDuration - 0.24
+        if opening < 0 { return 0 }
+        return opening < duration ? progress(opening / duration) : 1
+    }
+}
+
 private struct MotionSample: View {
     let style: PanelMotion
-    let active: Bool
+    let radius: CGFloat
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var visible = true
+    @State private var slow = false
+    @State private var replay = 0
+    @State private var amount = 1.0
+    private struct Playback: Equatable {
+        let style: PanelMotion
+        let slow: Bool
+        let replay: Int
+        let reduced: Bool
+    }
     var body: some View {
-        ZStack {
-            if visible {
-                Capsule().fill(.primary.opacity(active ? 0.85 : 0.38))
-                    .frame(width: active ? 66 : 34, height: 16)
-                    .transition(style.transition)
-            }
-        }.frame(width: 78, height: 36)
-            .task(id: active) {
-                visible = true
-                guard active, !reduced else { return }
-                visible = false
-                try? await Task.sleep(for: .milliseconds(90))
-                guard !Task.isCancelled else { return }
-                withAnimation(style.animation) { visible = true }
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text(style.rawValue.capitalized).fontWeight(.medium)
+                Spacer()
+                Button(slow ? "0.5×" : "1×") { slow.toggle() }
+                    .frame(width: 38).help("Toggle half speed")
+                    .accessibilityLabel(slow ? "Play at normal speed" : "Play at half speed")
+                Button { replay += 1 } label: {
+                    Label("Replay", systemImage: "arrow.counterclockwise")
+                }
+            }.font(.system(size: 13)).foregroundStyle(.secondary)
+                .buttonStyle(LauncherHoverStyle(horizontal: 5, vertical: 4))
+                .disabled(reduced).padding(.horizontal, 16).frame(height: 42)
+            Group {
+                HStack(spacing: 12) {
+                    Image(systemName: "plus.forwardslash.minus").foregroundStyle(.secondary)
+                    Text("18 × 24")
+                    Spacer()
+                    Text("432").fontWeight(.medium)
+                }.font(.system(size: 16))
+                    .padding(.horizontal, 18).frame(width: 314, height: 54)
+                    .background(ToolStyle.background(scheme), in: RoundedRectangle(cornerRadius: radius * 0.75))
+                    .shadow(color: .black.opacity(0.11), radius: 9, y: 3)
+                    .blur(radius: style.blurRadius * (1 - amount))
+                    .scaleEffect(style.initialScale + (1 - style.initialScale) * amount)
+                    .offset(y: style.travel * (1 - amount)).opacity(amount)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(.bottom, 15)
+                .accessibilityHidden(true)
+        }.frame(height: 146)
+            .background(.primary.opacity(0.046), in: RoundedRectangle(cornerRadius: 16))
+            .task(id: Playback(style: style, slow: slow, replay: replay, reduced: reduced)) {
+                amount = 1
+                guard !reduced else { return }
+                do {
+                    try await Task.sleep(for: .milliseconds(85))
+                    let start = CACurrentMediaTime()
+                    while !Task.isCancelled {
+                        let time = (CACurrentMediaTime() - start) / (slow ? 2 : 1)
+                        let next = style.previewAmount(at: time)
+                        if next != amount { amount = next }
+                        if time >= style.previewDuration { break }
+                        try await Task.sleep(for: .milliseconds(16))
+                    }
+                } catch { return }
             }
     }
 }

@@ -15,6 +15,11 @@ codesign --verify --deep --strict .build/switcharoo.app
 "$target/switcharoo" --validate-workspace .build/default-workspace.json
 "$target/switcharoo-voice" --models | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["selected"] in [m["id"] for m in d["models"]]'
 "$target/switcharoo" --workspace-checks
+"$target/switcharoo" --explorer-check
+"$target/switcharoo" --actions-check
+"$target/switcharoo" --menu-check
+"$target/switcharoo" --wm-target-check
+"$target/switcharoo" --index-benchmark
 if [[ "${VOICE_TEST:-0}" == 1 ]]; then
     python3 scripts/check-voice.py "$target/switcharoo-voice"
 fi

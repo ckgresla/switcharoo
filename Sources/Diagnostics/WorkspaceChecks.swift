@@ -1,8 +1,204 @@
 import AppKit
+import SwiftUI
 
 extension App {
-    /// No hotkeys, clipboard writes, microphone access, or global preferences.
+    @MainActor private func checkMeterLifecycle(_ item: PlayingTrack) {
+        final class Meter: PlaybackMeter {
+            var pid: pid_t?
+            var emit: ((Double?) -> Void)?
+            func start(track: PlayingTrack, receive: @escaping (Double?) -> Void) {
+                pid = track.pid
+                emit = receive
+            }
+            func stop() { pid = nil; emit = nil }
+        }
+        let suite = "switcharoo.audio-test." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let meter = Meter()
+        let player = NowPlaying(meter: meter, defaults: defaults)
+        player.receive(item)
+        precondition(player.visualizing && meter.pid == nil)
+        player.setVisible(true)
+        precondition(meter.pid == item.pid)
+        meter.emit?(0.7)
+        precondition(player.levels.gain > 0)
+        var other = item
+        other.bundle = "other.player"
+        other.pid = 123
+        player.receive(other)
+        precondition(meter.pid == 123 && player.levels.gain == 0)
+        meter.emit?(nil)
+        precondition(player.meterUnavailable && player.visualizing)
+        player.toggleMeter()
+        player.receive(item)
+        precondition(meter.pid == nil && !NowPlaying(defaults: defaults).visualizing)
+        player.toggleMeter()
+        precondition(meter.pid == item.pid && NowPlaying(defaults: defaults).visualizing)
+        other.playing = false
+        player.receive(other)
+        precondition(meter.pid == nil)
+        player.receive(item)
+        player.setVisible(false)
+        precondition(meter.pid == nil)
+        print("Meter default, handoff, unavailable audio, opt-out, pause and visibility passed")
+    }
+
+    @MainActor private func checkPlaybackAndCorners() {
+        let now = Date(timeIntervalSince1970: 500)
+        var payload: [String: Any] = [
+            "title": "Example", "artist": "Studio", "playing": true,
+            "timestampEpochMicros": 496_000_000, "elapsedTimeMicros": 12_000_000,
+            "durationMicros": 180_000_000, "playbackRate": 1.5, "processIdentifier": 42,
+            "supportedCommands": [["id": 0, "enabled": true], ["id": 24, "enabled": true],
+                                  ["id": 4, "enabled": false], ["id": 1, "enabled": true]]
+        ]
+        let model = NowPlaying()
+        let item = PlayingTrack.parse(payload, now: now)!
+        checkMeterLifecycle(item)
+        precondition(item.current(now) == 18 && item.seek(0.25) == ["seek", "45000000"])
+        precondition(item.seek(-1) == ["seek", "0"] && item.seek(.nan) == nil)
+        precondition(!item.supports(4) && item.toggle == 1)
+        model.receive(item)
+        model.receive(nil)
+        precondition(model.track?.title == "Example" && model.track?.playing == false && model.track?.seek(1) == nil)
+        payload["title"] = "Browser playback"
+        payload["bundleIdentifier"] = "test.browser"
+        payload["durationMicros"] = 0
+        model.receive(PlayingTrack.parse(payload))
+        precondition(model.track?.title == "Browser playback" && model.track?.seek(0.5) == nil)
+        var peaks = WaveformHistory()
+        peaks.add(0.4, fraction: 0.2)
+        peaks.add(0.8, fraction: 0.2)
+        peaks.add(1.2, fraction: 1)
+        precondition(peaks.bins[20] == 0.8 && peaks.bins[50] == 0 && peaks.bins[99] == 1)
+        let width = MusicCard.openSize.width - 44
+        precondition(PlaybackWave.fraction(at: 0, width: width) == 0)
+        precondition(PlaybackWave.fraction(at: width, width: width) == 1)
+        precondition(PlaybackWave.fraction(at: width / 2, width: width) == 0.5)
+        for p in [0.0, 0.22, 0.5, 0.98, 1.0] {
+            let x = PlaybackWave.margin + (width - 2 * PlaybackWave.margin) * p
+            precondition(abs(PlaybackWave.fraction(at: x, width: width) - p) < 0.00001)
+        }
+        let energy = PlaybackEnergy()
+        func measure(_ amplitude: Float) -> Double {
+            let pcm = (0..<1920).map { amplitude * sin(2 * Float.pi * Float($0) / 48) }
+            energy.append(pcm, count: pcm.count)
+            return energy.take()
+        }
+        let quiet = measure(0.018)
+        let loud = measure(0.36)
+        precondition(quiet > 0 && loud > 3 * quiet && loud <= 1)
+        precondition(energy.take() == 0 && measure(0) == 0)
+        for _ in 0..<16 { peaks.add(loud, fraction: nil) }
+        var wave = PlaybackWave(samples: WaveAmplitudes(peaks), progress: 0.5)
+        let positions = (0...100).map { Double($0) / 100 }
+        precondition(wave.offset(0.5) == 0)
+        precondition(positions.prefix(50).contains { abs(wave.offset($0)) > 0.2 })
+        precondition(positions.suffix(50).contains { abs(wave.offset($0)) > 0.2 })
+        let steady = wave.samples
+        peaks.add(loud, fraction: nil)
+        precondition(steady == WaveAmplitudes(peaks))
+        for miniature in [true, false] {
+            wave.miniature = miniature
+            wave.samples = steady
+            let high = positions.map { abs(wave.offset($0)) }.max()!
+            var changing = peaks
+            for _ in 0..<16 { changing.add(quiet, fraction: nil) }
+            wave.samples = WaveAmplitudes(changing)
+            precondition(positions.map { abs(wave.offset($0)) }.max()! < high / 3)
+            for _ in 0..<4 { changing.add(0, fraction: nil) }
+            wave.samples = WaveAmplitudes(changing)
+            precondition(wave.samples == .zero && positions.allSatisfy { wave.offset($0) == 0 })
+        }
+        print("Audio-driven waveforms passed (PCM, silence, steady tones and volume changes)")
+        for frame in [CGRect(x: -1920, y: 200, width: 1920, height: 1080), CGRect(x: 0, y: 0, width: 1512, height: 982)] {
+            let corners = CornerInfill.corners(frame)
+            precondition(corners.count == 4 && corners.allSatisfy { frame.contains($0) })
+            for corner in corners {
+                let view = InfillView(frame: .init(origin: .zero, size: corner.size))
+                view.displaySize = frame.size
+                view.setBoundsOrigin(.init(x: corner.minX - frame.minX, y: corner.minY - frame.minY))
+                let image = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+                view.cacheDisplay(in: view.bounds, to: image)
+                let x = corner.minX == frame.minX ? 1 : image.pixelsWide - 2
+                let y = corner.minY == frame.minY ? image.pixelsHigh - 2 : 1
+                precondition(image.colorAt(x: x, y: y)!.alphaComponent > 0.9)
+                precondition(image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 2)!.alphaComponent < 0.1)
+            }
+        }
+        print("Now Playing handoff, seek, playback controls, history gaps and multi-display corner masks passed")
+    }
+
+    @MainActor private func checkTemporalTyping() async {
+        let phrase = "now minus tomorrow in minutes"
+        for pace in [24, 135] {
+            let search = LauncherModel()
+            let calculator = CalculatorModel()
+            var heights: [CGFloat] = []
+            func sample() {
+                let height = search.searchHeight(calculator, count: 0)
+                if height != heights.last { heights.append(height) }
+            }
+            calculator.didChange = { sample() }
+            for character in phrase {
+                search.query.append(character)
+                sample()  // SwiftUI can render before onChange.
+                calculator.update(search.calculatorQuery)
+                sample()
+                try? await Task.sleep(for: .milliseconds(pace))
+                sample()
+                if TemporalInput.unfinished(search.query) { precondition(!calculator.canCopy) }
+                if search.query.count < "now minus tomorrow".count { precondition(heights == [0], search.query) }
+            }
+            for _ in 0..<120 where calculator.pending { try? await Task.sleep(for: .milliseconds(20)) }
+            sample()
+            precondition(heights == [0, 148] && calculator.canCopy, "Unexpected result heights \(heights)")
+            precondition(calculator.answer?.kind == "Unit conversion")
+            calculator.didChange = nil
+            print("Temporal typing at \(pace) ms per key, result heights \(heights), minutes ready")
+        }
+    }
+
+    private func checkDictationTargets() {
+        precondition(!DictationTarget.allowsApp(nil))
+        precondition(!DictationTarget.allowsApp("com.apple.finder"))
+        precondition(!DictationTarget.allowsApp("com.apple.dock"))
+        precondition(DictationTarget.allowsApp("com.openai.codex"))
+        func accepts(_ role: String, _ subrole: String = "", enabled: Bool = true,
+                     focused: Bool = true, editable: Bool? = nil, writable: String? = nil) -> Bool {
+            var values: [String: AnyObject] = [kAXRoleAttribute: role as NSString, kAXSubroleAttribute: subrole as NSString,
+                kAXEnabledAttribute: enabled as NSNumber, kAXFocusedAttribute: focused as NSNumber]
+            if let editable { values["AXIsEditable"] = editable as NSNumber }
+            return DictationTarget.accepts(values) { $0 == writable }
+        }
+        precondition(!accepts(kAXGroupRole, "AXLandmarkRegion"))
+        precondition(!accepts(kAXButtonRole, writable: kAXValueAttribute))
+        precondition(!accepts(kAXTextFieldRole, kAXSecureTextFieldSubrole, editable: true))
+        precondition(!accepts(kAXTextAreaRole, editable: false, writable: kAXValueAttribute))
+        precondition(!accepts(kAXTextFieldRole, enabled: false, editable: true))
+        precondition(!accepts(kAXTextFieldRole, focused: false, editable: true))
+        precondition(!accepts(kAXTextAreaRole, writable: kAXSelectedTextRangeAttribute))
+        precondition(accepts(kAXTextAreaRole, writable: kAXSelectedTextAttribute))
+        precondition(accepts(kAXTextFieldRole, writable: kAXValueAttribute))
+        precondition(accepts(kAXGroupRole, editable: true))
+        let a = DictationTarget(pid: 42, field: AXUIElementCreateApplication(42))
+        let b = DictationTarget(pid: 42, field: AXUIElementCreateApplication(43))
+        let recorded = TextDelivery.Destination.recorded(a)
+        precondition(recorded.accepts(a) && !recorded.accepts(b) && !recorded.accepts(nil))
+        precondition(!TextDelivery.Destination.recorded(nil).accepts(a))
+        precondition(!TextDelivery.Destination.reviewed.accepts(nil))
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setString("Before", forType: .string)
+        TextDelivery.insert("Clipboard only", restore: true, destination: .recorded(nil), board: board)
+        precondition(board.string(forType: .string) == "Clipboard only")
+        print("Dictation clipboard fallback, Finder exclusion, editable fields and focus changes passed")
+    }
+
+    /// No hotkeys, general clipboard writes, microphone access, or global preferences.
     func workspaceChecks() {
+        checkDictationTargets()
         precondition(VoiceVocabulary.lines(" Acme \n ACME\n New York \n") == ["Acme", "New York"])
         let packet = try! VoiceVocabulary(words: ["Switcharoo"], fillers: ["hmm"]).packet()
         precondition(packet.count > 4 && packet.dropFirst(4).first == 123)
@@ -38,8 +234,21 @@ extension App {
         model.resetBrowsing()
         precondition(!model.showingCommands)
         let catalogIDs = Set(matches("").map(\.id))
-        precondition(catalogIDs == ["timers", "schedule", "dictation", "settings", "calculator", "snippets", "app:/Demo.app"])
-        precondition(matches("appearance").isEmpty && matches("left half").isEmpty)
+        precondition(catalogIDs == ["timers", "dictation", "settings", "calculator", "snippets", "explorer", "system-appearance", "app:/Demo.app"])
+        precondition(matches("My Schedule").isEmpty && !store.config.visibleMenu.contains(.schedule))
+        for query in ["appearance", "toggle system appearance", "dark mode", "light mode", "toggle appearance"] {
+            let results = matches(query)
+            precondition(results.map(\.id) == ["system-appearance"])
+            guard case .toggleSystemAppearance = results[0].action else { fatalError("Wrong appearance action") }
+            precondition(LauncherItemAction.actions(for: results[0], model: model).first?.title == "Toggle Appearance")
+        }
+        var dark = false
+        let theme = SystemAppearance(isDark: { dark }, setDark: { dark = $0 })
+        theme.toggle()
+        precondition(dark)
+        theme.toggle()
+        precondition(!dark && matches("left half").isEmpty)
+        print("System appearance command and light/dark round trip passed with a simulated session")
         precondition(!LauncherItemAction.actions(for: LauncherModel.barContext, model: model).contains { $0.id == "appearance" })
         let json = """
         {"SPBluetoothDataType":[{"device_connected":[{"Mouse":{"device_batteryLevelMain":"87%"}},
@@ -63,6 +272,20 @@ extension App {
         store.edit { $0.sources = SearchSource.allCases }
         precondition(model.calculatorQuery == "123+456")
         let calculator = CalculatorModel()
+        func composer(_ text: String) -> LauncherModel.Intent {
+            model.updateQuery(text)
+            return model.composerIntent(calculator, apps: [app])
+        }
+        precondition(composer("") == .search && composer("  ") == .search)
+        precondition(composer("Demo") == .search && composer("Timers") == .search)
+        store.edit { $0.sources = [.snippets] }
+        precondition(composer("what in tarnation") == .freeText)
+        precondition(model.searchHeight(calculator, count: 0) == 112 && !model.staged)
+        store.edit { $0.sources = [] }
+        precondition(composer("what in tarnation") == .search)
+        store.edit { $0.sources = SearchSource.allCases }
+        precondition(composer("https://example.com") == .web && composer("now") == .calculator)
+        print("Launcher distinguishes free text, search results, links and calculator input")
         model.query = " now "
         calculator.update(model.calculatorQuery)
         precondition(calculator.canCopy && model.isNow && model.intent(answer: true) == .calculator)
@@ -141,6 +364,17 @@ extension App {
         store.update(item, remove: true)
         precondition(matches("Review checklist").isEmpty)
         buildPanel()
+        final class ProbeWindow: NSWindow {
+            var closeRequests = 0
+            override func performClose(_ sender: Any?) { closeRequests += 1 }
+        }
+        let textWindow = ProbeWindow(contentRect: .init(x: 0, y: 0, width: 720, height: 640),
+            styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
+        textWindow.contentView = NSHostingView(rootView: ReaderBody(source: "# Test"))
+        handleCommandQ(in: textWindow)
+        handleCommandQ(in: nil)
+        precondition(textWindow.closeRequests == 1 && !textWindow.isVisible)
+        print("Command-Q targets only the front Text window and leaves the app running")
         let fixture = (1...31).map {
             WindowRecord(windowID: UInt32($0), pid: 10, appName: "Example", title: "Row \($0)", icon: nil)
         }
@@ -156,8 +390,15 @@ extension App {
             precondition(view.rowIndex(at: CGPoint(x: 1, y: frame.midY)) == nil)
         }
         precondition(view.rowIndex(at: CGPoint(x: 40, y: view.panelSize.height - 1)) == nil)
+        let frames = rows.indices.map(view.rowFrame)
         view.quickMode = true
-        precondition(view.panelSize == CGSize(width: 700, height: CGFloat(28 + rows.count * 36)))
+        view.setFrameSize(view.panelSize)
+        precondition(view.panelSize == CGSize(width: 600, height: CGFloat(28 + rows.count * 42)))
+        for i in rows.indices {
+            let frame = view.rowFrame(i)
+            precondition(frame == frames[i].offsetBy(dx: 0, dy: 14 - SwitcharooSearchMetrics.rowHeight))
+            precondition(view.rowIndex(at: CGPoint(x: frame.midX, y: frame.midY)) == i)
+        }
         precondition(view.searchField.isHidden && view.rowFrame(0).minY == 14)
         view.quickMode = false
         view.rows = []
@@ -183,6 +424,10 @@ extension App {
         }
         print("Workspace routes and switcher paging passed. 1,000-item search median \(elapsed.sorted()[15]) ms")
         Task { @MainActor in
+            await self.checkTemporalTyping()
+            self.checkPlaybackAndCorners()
+            await self.checkTypingCorners()
+            await self.checkWindowMotion()
             await self.offscreenSettingsChecks()
             NSApp.terminate(nil)
         }

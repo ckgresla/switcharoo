@@ -82,7 +82,7 @@ final class WindowManager: NSObject, ObservableObject {
     }
     func target() -> WMTarget? {
         if LauncherController.shared.isVisible { return LauncherController.shared.actionTarget }
-        if let app = NSApp.delegate as? App, app.panel?.isVisible == true,
+        if let app = NSApp.delegate as? App, app.panel?.presented == true,
             app.selected >= 0, app.selected < app.rows.count, app.rows[app.selected].commandID == nil
         {
             let r = app.rows[app.selected]
@@ -133,7 +133,12 @@ final class WindowManager: NSObject, ObservableObject {
     }
     func showOutcome(_ result: WMOutcome) {
         lastOutcome = result
-        if result.failed { showFeedback(result.message) }
+        if result.failed {
+            showFeedback(result.message)
+        } else if let panel = feedbackPanel, panel.presented {
+            feedbackGeneration += 1
+            panel.dismissWindow()
+        }
         // Log only the action and timing. No window titles or document contents.
         switcharooLog(
             "wm: \(result.message) latency=\(String(format: "%.1f",result.milliseconds))ms failed=\(result.failed)"
@@ -142,7 +147,7 @@ final class WindowManager: NSObject, ObservableObject {
     private func showFeedback(_ message: String) {
         if feedbackPanel == nil {
             let panel = NSPanel(
-                contentRect: .init(x: 0, y: 0, width: 440, height: 70),
+                contentRect: .zero,
                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.isOpaque = false
             panel.backgroundColor = .clear
@@ -153,22 +158,18 @@ final class WindowManager: NSObject, ObservableObject {
             feedbackPanel = panel
         }
         guard let panel = feedbackPanel, let screen = NSScreen.main else { return }
-        let background = NSVisualEffectView(frame: .init(x: 0, y: 0, width: 440, height: 70))
-        background.material = .popover
-        background.state = .active
-        background.wantsLayer = true
-        background.layer?.cornerRadius = 14
-        let label = NSTextField(wrappingLabelWithString: message)
-        label.font = SwitcharooTypography.font(size: 13)
-        label.frame = .init(x: 18, y: 16, width: 404, height: 40)
-        background.addSubview(label)
-        panel.contentView = background
-        panel.setFrameOrigin(.init(x: screen.visibleFrame.midX - 220, y: screen.visibleFrame.minY + 80))
-        panel.orderFrontRegardless()
+        let area = screen.visibleFrame
+        let notice = WindowNotice(message, maxWidth: area.width - 32, radius: Workspace.shared.currentRadius)
+        let frame = NSRect(x: round(area.midX - notice.frame.width / 2), y: area.minY + 56,
+                           width: notice.frame.width, height: notice.frame.height)
+        panel.setFrame(frame, display: false)
+        panel.contentView = notice
+        panel.invalidateShadow()
+        panel.revealWindow()
         feedbackGeneration += 1
         let generation = feedbackGeneration
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-            if self?.feedbackGeneration == generation { self?.feedbackPanel?.orderOut(nil) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (message.count > 55 ? 3 : 2)) { [weak self] in
+            if self?.feedbackGeneration == generation { self?.feedbackPanel?.dismissWindow() }
         }
     }
     func save(_ draft: WMConfiguration) throws {

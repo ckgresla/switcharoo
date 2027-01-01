@@ -94,11 +94,17 @@ struct SearchKey {
         }
         return 5
     }
-    static func matches(_ query: String, in keys: [Self]) -> [Int] {
+    static func matches(_ query: String, in keys: [Self], favoriteCount: Int = 0) -> [Int] {
         let term = LauncherSearch.normalized(query).trimmingCharacters(in: .whitespacesAndNewlines)
-        var buckets = [[Int]](repeating: [], count: 6)
+        // Favorites lead matching results, except that an exact title always wins.
+        // Only available favorites occupy the leading range of the ranked catalog.
+        let offset = favoriteCount > 0 ? 5 : 0
+        var buckets = [[Int]](repeating: [], count: 6 + offset)
         for (index, key) in keys.enumerated() {
-            if let rank = key.score(term) { buckets[rank].append(index) }
+            if let rank = key.score(term) {
+                let group = index < favoriteCount || rank == 0 ? 0 : offset
+                buckets[rank + group].append(index)
+            }
         }
         return buckets.flatMap { $0 }
     }

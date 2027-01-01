@@ -12,33 +12,30 @@ struct LaunchableApplication: Identifiable, Equatable {
 final class ApplicationCatalog: ObservableObject {
     static let shared = ApplicationCatalog()
     @Published private(set) var applications: [LaunchableApplication] = []
-    @Published private(set) var runningPaths = Set<String>()
     private var workspaceObservers: [NSObjectProtocol] = []
     init() {
-        if CommandLine.arguments.contains("--readme-preview") {
+        if CommandLine.arguments.contains("--readme-preview") || CommandLine.arguments.contains("--actions-check") {
             applications = ["Finder", "Notes", "Safari", "Mail", "Music", "Calendar"].map { name in
                 let url = name == "Finder" ? "/System/Library/CoreServices/Finder.app" :
                     (name == "Safari" ? "/Applications/" : "/System/Applications/") + name + ".app"
                 return LaunchableApplication(name: name, url: URL(fileURLWithPath: url), bundleID: nil)
             }
-            runningPaths = Set(applications.map(\.id))
             return
         }
-        updateRunningPaths()
+        mergeRunningApps()
         for name in [
             NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
         ] {
             workspaceObservers.append(
                 NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) {
                     [weak self] _ in
-                    self?.updateRunningPaths()
+                    self?.mergeRunningApps()
                     self?.refresh(force: true)
                 })
         }
     }
-    private func updateRunningPaths() {
+    private func mergeRunningApps() {
         let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
-        runningPaths = Set(running.compactMap(\.bundleURL).map(\.path))
         // A launch must be searchable immediately, even while a scan is in flight.
         var merged = applications
         for app in running {
@@ -106,7 +103,7 @@ final class ApplicationCatalog: ObservableObject {
             DispatchQueue.main.async {
                 self.applications = sorted
                 // Do not let a scan overwrite applications launched since it began.
-                self.updateRunningPaths()
+                self.mergeRunningApps()
                 self.loading = false
                 self.refreshedAt = Date()
                 if self.refreshPending {

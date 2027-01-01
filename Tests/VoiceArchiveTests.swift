@@ -1,7 +1,34 @@
 import Foundation
 
 @main struct VoiceArchiveTests {
+    static func checkEnvelope() {
+        let start = Date(timeIntervalSince1970: 500)
+        var envelope = SpeechEnvelope()
+        let noise = Array(repeating: Int16(48), count: 32000)
+        let accent = Array(repeating: Int16(5200), count: 1600)
+        envelope.append(noise, count: noise.count, now: start)
+        precondition(envelope.bars(count: 31, at: start).allSatisfy { $0 == 0 })
+        envelope.append(accent, count: accent.count, now: start)
+        var fragmented = SpeechEnvelope()
+        for _ in 0..<16 { fragmented.append(accent, count: 100, now: start) }
+        for count in [31, 86] {
+            let latest = envelope.bars(count: count, at: start.addingTimeInterval(0.08))
+            precondition(latest == fragmented.bars(count: count, at: start.addingTimeInterval(0.08)))
+            precondition(latest.last! > 0.5 && latest.first == 0)
+            let trail = envelope.bars(count: count, at: start.addingTimeInterval(1.1))
+            precondition(trail[(count / 2 - 4)...(count / 2)].contains { $0 > 0.5 } && trail.last == 0)
+            precondition(trail.allSatisfy { (0...1).contains($0) })
+            precondition(envelope.bars(count: count, at: start.addingTimeInterval(2.1)).allSatisfy { $0 == 0 })
+        }
+        let quiet = Array(repeating: Int16(1700), count: 1600)
+        envelope.append(quiet, count: quiet.count, now: start.addingTimeInterval(0.1))
+        precondition(envelope.bars(count: 31, at: start.addingTimeInterval(0.18)).last! < 0.15)
+        envelope.append(noise, count: noise.count, now: start.addingTimeInterval(2))
+        precondition(envelope.bars(count: 31, at: start.addingTimeInterval(2)).allSatisfy { $0 == 0 })
+        print("Speech meter passed (noise floor, buffer boundaries, two-second trail and expiry)")
+    }
     static func main() throws {
+        checkEnvelope()
         var key = VoiceShortcutState()
         precondition(key.event(pressed: true, hold: true) == .begin)
         precondition(key.event(pressed: true, hold: true) == .ignore)
@@ -31,6 +58,14 @@ import Foundation
         do { try store.record("  \n"); fatalError("Saved empty speech") } catch VoiceArchive.Failure.invalidText {}
         let remaining = try again.recent()
         precondition(remaining == [b])
+        let silent = VoiceSession { _ in "" }
+        var sample: Int16 = 0
+        silent.push(&sample, count: 0)
+        precondition(!silent.captureReady)
+        silent.push(&sample, count: 1)
+        precondition(silent.captureReady && silent.meter.bars(count: 31, at: .now).allSatisfy { $0 == 0 })
+        silent.cancel()
+        precondition(!silent.captureReady)
         let speech = VoiceSession { audio in
             precondition(audio.count <= 50 * 32000)
             return String(audio.count / 32000)

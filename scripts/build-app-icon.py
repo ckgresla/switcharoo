@@ -8,6 +8,12 @@ import xml.etree.ElementTree as ET
 root = Path(__file__).resolve().parents[1]
 resources = root / "Resources"
 logo = ET.parse(resources / "kangaroo.svg").getroot()
+# Center the silhouette without the white app tile at status-item size.
+logo.set("viewBox", "6 12 94 94")
+subprocess.run(["rsvg-convert", "-w", "72", "-h", "72",
+                "-o", str(resources / "MenuKangaroo.png")],
+               input=ET.tostring(logo), check=True)
+logo.set("viewBox", "0 0 120 120")
 logo.set("x", "100")
 logo.set("y", "100")
 logo.set("width", "824")

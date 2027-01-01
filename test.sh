@@ -26,3 +26,9 @@ swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" Sources/Sw
 .build/window-eligibility-tests
 swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" Sources/Launcher/GoogleLookup.swift Tests/LookupTests.swift -o .build/lookup-tests
 .build/lookup-tests
+
+if [[ "${FILE_SEARCH_TEST:-0}" == 1 ]]; then
+    swiftc -swift-version 5 -module-cache-path "$PWD/.build/module-cache" Sources/Launcher/LauncherPlacement.swift \
+        Sources/Workspace/Workspace.swift Sources/Launcher/FileSearch.swift Tests/FileSearchTests.swift -o .build/file-search-tests
+    .build/file-search-tests
+fi

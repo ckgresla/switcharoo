@@ -6,11 +6,27 @@ import Foundation
         defer { try? FileManager.default.removeItem(at: temp) }
         let store = Workspace(directory: temp)
         let initial = store.config
+        precondition(initial.cornerInfill != true)
+        precondition(initial.launcherScopes == [.main, .files])
+        var modes = initial
+        modes.snippetsMode = true
+        modes.filesMode = false
+        modes.fileContents = false
+        modes.relatedFiles = false
+        let savedModes = try Workspace.decode(JSONEncoder().encode(modes))
+        precondition(savedModes == modes && savedModes.launcherScopes == [.main, .snippets])
+        var corners = initial
+        corners.cornerInfill = true
+        let restored = try Workspace.decode(JSONEncoder().encode(corners))
+        precondition(restored.cornerInfill == true && restored.cornerRadius == initial.cornerRadius)
         var legacy = initial
+        legacy.menu = [.settings, .schedule, .timers]
+        legacy.moveMenuItem(.timers, by: -1)
+        precondition(legacy.visibleMenu == [.timers, .settings] && legacy.menu[1] == .schedule)
         legacy.sources += [.appearance, .windows, .layouts]
         let upgraded = try Workspace.decode(JSONEncoder().encode(legacy))
-        precondition(upgraded.sources == initial.sources)
-        precondition(!store.addWidget(.text, label: "No new notes") && WidgetKind.allCases == [.clock, .date, .batteries, .timers])
+        precondition(upgraded.sources == initial.sources && upgraded.menu == legacy.menu)
+        precondition(!store.addWidget(.text, label: "No new notes") && WidgetKind.allCases == [.clock, .date, .batteries, .timers, .music])
         precondition(
             store.edit { cfg in
                 cfg.sources.removeAll { $0 == .calculator }
@@ -98,6 +114,14 @@ import Foundation
             let samples = (0...50).map { motion.progress(Double($0) / 50) }
             precondition(samples == samples.sorted())
         }
+        precondition(saved.clocks[0].layout == .standard)
+        for style in WidgetStyle.allCases {
+            precondition(store.edit { $0.clocks[0].style = style })
+            let stored = Workspace(directory: temp).config.clocks[0]
+            precondition(stored.layout == style && stored.frame(in: area).size == style.size)
+            precondition(area.contains(stored.frame(in: area)))
+        }
+        precondition(store.edit { $0.clocks[0].style = nil })
         var occupied = [bar] + saved.clocks.map { $0.frame(in: area) }
         for kind in WidgetKind.allCases {
             precondition(store.addWidget(kind, label: "Test", display: 4, area: area, avoiding: bar))

@@ -54,23 +54,6 @@ final class WMExecutor {
         else { return nil }
         return .init(origin: p, size: s)
     }
-    private func window(_ target: WMTarget) -> AXUIElement? {
-        let app = AXUIElementCreateApplication(target.pid)
-        AXUIElementSetMessagingTimeout(app, 0.2)
-        if let id = target.windowID, id != 0 {
-            guard let windows = Self.value(app, kAXWindowsAttribute) as? [AXUIElement] else { return nil }
-            return windows.first { window in
-                var candidate: CGWindowID = 0
-                return bridge?(window, &candidate) == .success && candidate == id
-            }
-        }
-        for attribute in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
-            if let value = Self.value(app, attribute), CFGetTypeID(value) == AXUIElementGetTypeID() {
-                return (value as! AXUIElement)
-            }
-        }
-        return nil
-    }
     private func identity(_ window: AXUIElement, pid: pid_t) -> String? {
         var id: CGWindowID = 0
         guard bridge?(window, &id) == .success, id != 0 else { return nil }
@@ -117,13 +100,14 @@ final class WMExecutor {
         guard AXIsProcessTrusted() else {
             return ("Allow Accessibility access in System Settings to move windows.", true)
         }
-        guard let window = window(target) else { return ("No movable window in the selected app.", true) }
-        AXUIElementSetMessagingTimeout(window, 0.2)
-        let values = axValues(window, [kAXRoleAttribute, kAXSubroleAttribute, "AXFullScreen",
-            kAXPositionAttribute, kAXSizeAttribute])
-        guard values[kAXRoleAttribute] as? String == kAXWindowRole,
-            values[kAXSubroleAttribute] as? String != kAXSystemDialogSubrole
-        else { return ("No movable window in the selected app.", true) }
+        let resolved: WindowTarget
+        do { resolved = try WindowTarget.resolve(target) }
+        catch {
+            let name = NSRunningApplication(processIdentifier: target.pid)?.localizedName ?? "the app"
+            return ((error as? WindowTarget.Issue ?? .unavailable).message(app: name), true)
+        }
+        let window = resolved.element
+        let values = resolved.values
         if command.operation == .fullscreen {
             let full = values["AXFullScreen"] as? Bool ?? false
             let result = AXUIElementSetAttributeValue(
@@ -198,7 +182,7 @@ final class WMExecutor {
                 before.size, desired: desired, anchor: p.anchor, screen: destination.visible)
             desired.size = before.size
         }
-        let (setResult, accepted) = apply(
+        let (_, accepted) = apply(
             window, desired: desired, anchor: p.anchor, screen: destination.visible,
             resize: canResize && before.size != desired.size, crossingDisplay: source.id != destination.id)
         guard let after = accepted ?? Self.rect(window) else {
@@ -229,7 +213,7 @@ final class WMExecutor {
             history.removeValue(forKey: oldest)
         }
         if !changed && !WMGeometry.near(after, desired) {
-            return ("The app did not accept the requested window bounds (AX \(setResult.rawValue)).", true)
+            return ("The app couldn’t apply that window size", true)
         }
         if !WMGeometry.near(after, desired, tolerance: 3) {
             return ("\(command.name) — adjusted to the app's supported size", false)

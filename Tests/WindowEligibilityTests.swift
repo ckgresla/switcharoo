@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 @main struct WindowEligibilityTests {
@@ -18,16 +19,34 @@ import Foundation
         precondition(WindowEligibility.keepMissing(fullscreen: true, age: 120))
         precondition(!WindowEligibility.keepMissing(fullscreen: true, age: 601))
         precondition(!WindowEligibility.keepMissing(fullscreen: false, age: 3))
-        let normal = CGSize(width: 850, height: 520)
-        func cg(_ size: CGSize, _ alpha: Double, _ title: Bool, _ docs: Bool, _ fresh: Bool, _ on: Bool) -> Bool {
-            WindowEligibility.unconfirmed(size: size, alpha: alpha, hasTitle: title,
-                hasDocuments: docs, fresh: fresh, onScreen: on)
+        for (role, main, title, controls, expected) in [
+            ("AXDialog", true, true, true, true), ("AXDialog", false, true, true, false),
+            ("AXDialog", true, false, true, false), ("AXDialog", true, true, false, false),
+            ("AXSystemDialog", true, true, true, false), ("AXFloatingWindow", true, true, true, false)
+        ] {
+            precondition(WindowEligibility.switchableDialog(
+                subrole: role, main: main, hasTitle: title, hasControls: controls) == expected)
         }
-        precondition(!cg(normal, 0, true, true, false, true))
-        precondition(!cg(.init(width: 380, height: 28), 1, true, false, false, true))
-        precondition(!cg(normal, 1, false, true, false, true))
-        precondition(cg(normal, 1, true, true, true, true))
-        precondition(cg(normal, 1, false, false, false, false))
-        print("Window eligibility passed (full screen, auxiliaries, unnamed documents, fallback)")
+        typealias Candidate = WindowEligibility.Candidate
+        func candidate(_ id: UInt32, _ size: CGSize, _ title: Bool, _ on: Bool, _ alpha: Double = 1) -> Candidate {
+            Candidate(id: id, size: size, alpha: alpha, hasTitle: title, onScreen: on,
+                      fillsDisplay: size == CGSize(width: 2560, height: 1440))
+        }
+        func pick(_ items: [Candidate]) -> UInt32? {
+            items.reduce(nil as Candidate?) { prior, next in next.preferred(over: prior) ? next : prior }?.id
+        }
+        let normal = CGSize(width: 850, height: 520)
+        let auxiliary = candidate(1, .init(width: 500, height: 500), false, false)
+        let otherSpace = candidate(2, normal, true, false)
+        let fullscreen = candidate(3, .init(width: 2560, height: 1440), true, false)
+        let visible = candidate(4, normal, true, true)
+        precondition(pick([candidate(5, normal, true, true, 0),
+                           candidate(6, .init(width: 380, height: 28), true, true)]) == nil)
+        precondition(pick([auxiliary, otherSpace]) == 2)
+        precondition(pick([otherSpace, auxiliary]) == 2)
+        precondition(pick([auxiliary, otherSpace, fullscreen]) == 3)
+        precondition(pick([fullscreen, visible, auxiliary]) == 4)
+        precondition(pick([auxiliary, candidate(7, normal, false, false)]) == 7)
+        print("Window eligibility passed (main dialogs, fullscreen, other Spaces, auxiliaries, unnamed documents)")
     }
 }

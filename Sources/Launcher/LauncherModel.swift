@@ -4,13 +4,14 @@ import Combine
 import SwiftUI
 
 enum LauncherRoute: Equatable {
-    case search, settings, schedule, timers, calculator, reader, snippets, dictation
+    case search, explorer, settings, schedule, timers, calculator, reader, snippets, dictation
     case lookup(GoogleLookup)
     var isLookup: Bool { if case .lookup = self { return true }; return false }
     var title: String {
         switch self {
         case .lookup(let lookup): return lookup.service
         case .search: return "Switcharoo"
+        case .explorer: return "File Explorer"
         case .settings: return "Settings"
         case .schedule: return "My Schedule"
         case .timers: return "Timers"
@@ -27,6 +28,7 @@ struct LauncherResult: Identifiable {
         case snippet(UUID)
         case openURL(URL)
         case application(LaunchableApplication)
+        case toggleSystemAppearance
         case route(LauncherRoute)
     }
     var id: String
@@ -43,6 +45,42 @@ let launcherPreferences = LauncherPreferences(
 final class LauncherModel: ObservableObject {
     @Published var query = "" { didSet { queryRevision &+= 1 } }
     private var queryRevision = 0
+    @Published private(set) var scope = LauncherScope.main
+    let scoped = ScopedSearch()
+    private(set) var explorer: ExplorerModel?
+
+    func explore(_ hit: SearchHit? = nil) {
+        let url = hit?.url ?? FileManager.default.homeDirectoryForCurrentUser
+        let directory = hit?.isFolder ?? true
+        let session = ExplorerModel(directory: directory ? url : url.deletingLastPathComponent(),
+                                    selected: directory ? nil : url)
+        session.close = { LauncherController.shared.dismiss() }
+        session.detach = { [weak session] in
+            guard let session else { return }
+            let launcher = LauncherController.shared
+            launcher.model.back()
+            launcher.dismiss(suspend: true)
+            ToolWindowHost.shared.openExplorer(session)
+        }
+        explorer = session
+        navigate(.explorer)
+    }
+    var canCycle: Bool {
+        route == .search && !staged && actionItem == nil
+            && Workspace.shared.config.launcherScopes.count > 1
+    }
+    @discardableResult func cycleScope(_ offset: Int) -> Bool {
+        guard canCycle else { return false }
+        let modes = Workspace.shared.config.launcherScopes
+        let index = modes.firstIndex(of: scope) ?? 0
+        setScope(modes[SettingsNavigation.step(index, by: offset, count: modes.count)])
+        return true
+    }
+    func setScope(_ value: LauncherScope) {
+        guard scope != value else { return }
+        scoped.stop()
+        scope = value
+    }
     @Published var document = ""
     @Published var settingsSection = "General"
     @Published var settingsFilter = ""
@@ -53,10 +91,12 @@ final class LauncherModel: ObservableObject {
         case "Voice": return 614
         case "Vocabulary": return 492
         case "Shortcuts": return 330
-        case "Advanced": return 366
-        case "Search": return 370
-        case "Animations": return 330
+        case "Advanced": return 408
+        case "Search": return 416
+        case "Tab modes": return 292
+        case "Animations": return 486
         case "Window Management": return 604
+        case "General": return 669
         default: return 628
         }
     }
@@ -110,7 +150,18 @@ final class LauncherModel: ObservableObject {
         if lookupCache.query != query { lookupCache = (query, GoogleLookup.parse(query)) }
         return lookupCache.result
     }
-    enum Intent { case search, calculator, document, web, google }
+    enum Intent { case search, calculator, document, freeText, web, google }
+
+    /// Unmatched, typed text keeps its snippet row. Only a staged document
+    /// opens in the reader and replaces the results area.
+    func composerIntent(_ calculator: CalculatorModel, apps: [LaunchableApplication]) -> Intent {
+        let mode = intent(answer: calculator.hasContent)
+        guard mode == .search, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              Workspace.shared.config.sources.contains(.snippets), results(apps: apps).isEmpty,
+              searchHeight(calculator, count: 0) > 0 else { return mode }
+        return .freeText
+    }
+
     func intent(answer: Bool) -> Intent {
         if staged { return .document }
         let sources = Workspace.shared.config.sources
@@ -125,39 +176,66 @@ final class LauncherModel: ObservableObject {
     }
     var isNow: Bool {
         !staged && Workspace.shared.config.sources.contains(.calculator)
-            && ["now", "time"].contains(query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+            && TemporalInput.isClock(query)
     }
     func hasInlineResult(_ calculator: CalculatorModel) -> Bool {
         switch intent(answer: calculator.hasContent) {
         case .document, .web, .google: return true
-        case .calculator: return isNow
-        case .search: return false
+        case .calculator: return isNow || TemporalInput.isClock(calculator.evaluatedQuery)
+        case .search, .freeText: return false
         }
     }
     func searchHeight(_ calculator: CalculatorModel, count: Int) -> CGFloat {
+        if !showingCommands && query.isEmpty { return 0 }
         if hasInlineResult(calculator) { return 0 }
+        if calculator.plotting { return calculator.graphHeight }
         if calculator.hasContent { return 148 }
-        if !showingCommands && query.isEmpty || count == 0 && calculator.pending { return 0 }
+        // Hide the fallback rows while an expression is still taking shape.
+        // Ambiguous app prefixes become searchable as soon as they settle.
+        if !query.isEmpty, calculator.evaluatedQuery != query, Workspace.shared.config.sources.contains(.calculator) {
+            if TemporalInput.clockPrefix(query) || TemporalInput.unfinished(query) {
+                return 0
+            }
+            if count == 0 && (calculator.isDraft || calculator.query != query) && !calculatorQuery.isEmpty {
+                // Keep the single fallback row while extending a word. A fresh
+                // calculation still waits for the worker before showing results.
+                let prior = calculator.evaluatedQuery
+                if prior.isEmpty || !query.hasPrefix(prior) || !query.allSatisfy(\.isLetter) { return 0 }
+            }
+        }
         return CGFloat(min(8, max(1, count)) * 40 + 72)
     }
     var calculatorQuery: String {
-        guard !staged, lookup == nil, Workspace.shared.config.sources.contains(.calculator),
+        guard scope == .main, !staged, lookup == nil, Workspace.shared.config.sources.contains(.calculator),
             query.utf8.count <= 1600, LauncherSearch.webURL(query) == nil
         else { return "" }
         return query
     }
     private var cachedSources: [SearchSource] = []
     private var cachedSnippets: [Snippet] = []
-    @Published var actionItem: LauncherResult?
-    @Published var showingPinPicker = false
-    func pinCandidates(apps: [LaunchableApplication]) -> [LauncherResult] {
+    @Published var actionItem: LauncherResult? {
+        didSet {
+            guard oldValue?.id != actionItem?.id else { return }
+            focusGeneration += 1
+            didChangeRoute?()
+        }
+    }
+    static let favoritesContext = LauncherResult(id: "launcher-favorites", title: "Favorites",
+        detail: "", symbol: "star", action: .route(.search))
+    func favoriteCandidates(apps: [LaunchableApplication]) -> [LauncherResult] {
         prepareResults(apps: apps)
         return cachedRanked
     }
+    var actionsHeight: CGFloat? {
+        guard let actionItem else { return nil }
+        let count = actionItem.id == Self.favoritesContext.id ? 8 :
+            LauncherItemAction.actions(for: actionItem, model: self).count
+        return 68 + CGFloat(count) * 42 + 14
+    }
     var selectedVisibleResult: LauncherResult? {
         guard showingCommands || !query.isEmpty else { return nil }
-        return results(apps: ApplicationCatalog.shared.applications)
-            .first { $0.id == selectedID }
+        let visible = results(apps: ApplicationCatalog.shared.applications)
+        return visible.first { $0.id == selectedID } ?? visible.first
     }
     static var barContext: LauncherResult {
         .init(
@@ -166,9 +244,34 @@ final class LauncherModel: ObservableObject {
     }
     func openActions() { actionItem = selectedVisibleResult ?? Self.barContext }
     func handleShortcut(_ event: NSEvent) -> Bool {
-        guard route == .search, !showingPinPicker, actionItem == nil else { return false }
+        guard route == .search else { return false }
         let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if let actionItem {
+            if flags == .command && key == "k" { self.actionItem = nil; return true }
+            guard flags.contains(.command), actionItem.id != Self.favoritesContext.id,
+                  let action = LauncherItemAction.actions(for: actionItem, model: self).first(where: {
+                      !$0.key.isEmpty && $0.key == key && $0.modifiers == flags && $0.enabled
+                  }) else { return false }
+            self.actionItem = nil
+            action.run()
+            return true
+        }
+        if scope != .main {
+            if scope == .files, flags == .option, event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter {
+                explore(scoped.selectedHit(query))
+                return true
+            }
+            if flags == .command && (event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter) {
+                scoped.submit(query, alternate: true)
+                return true
+            }
+            if scope == .files && key == "c" && flags == [.command, .option] {
+                scoped.copyPath(query)
+                return true
+            }
+            return false
+        }
         if flags == .command && key == "v", let value = NSPasteboard.general.string(forType: .string),
             PasteIntent.isDocument(value)
         {
@@ -204,7 +307,7 @@ final class LauncherModel: ObservableObject {
         }
         guard let selected = selectedVisibleResult else { return false }
         if let action = LauncherItemAction.actions(for: selected, model: self).first(where: {
-            $0.key == key && $0.modifiers == flags && $0.enabled
+            !$0.key.isEmpty && $0.key == key && $0.modifiers == flags && $0.enabled
         }) {
             action.run()
             return true
@@ -218,8 +321,8 @@ final class LauncherModel: ObservableObject {
     @Published var expandsUpward = false
     @Published var usage: LauncherUsage = {
         var stored = launcherPreferences.usage
-        stored.pinned.removeAll {
-            ["calculator-history", "calculator-settings", "window-controls", "system-appearance"].contains($0)
+        stored.favorites.removeAll {
+            ["calculator-history", "calculator-settings", "window-controls"].contains($0)
                 || $0.hasPrefix("appearance:") || $0.hasPrefix("command:") || $0.hasPrefix("scene:")
         }
         return stored
@@ -229,47 +332,49 @@ final class LauncherModel: ObservableObject {
         launcherPreferences.usage = usage
         didChangeRoute?()
     }
-    func togglePin(_ id: String) {
-        usage.togglePin(id)
+    func toggleFavorite(_ id: String) {
+        usage.toggleFavorite(id)
         saveUsage()
+        selectedID = results(apps: ApplicationCatalog.shared.applications).first?.id ?? ""
     }
+    func resetRanking(_ id: String) {
+        usage.resetRanking(id)
+        if id.hasPrefix("app:") {
+            // Earlier releases also stored a separate list of recent app paths.
+            let defaults = launcherPreferences.defaults
+            if let paths = defaults.stringArray(forKey: "launcher.recent-apps") {
+                defaults.set(paths.filter { "app:" + $0 != id }, forKey: "launcher.recent-apps")
+            }
+        }
+        saveUsage()
+        selectedID = results(apps: ApplicationCatalog.shared.applications).first?.id ?? ""
+    }
+    private var cachedFilesEnabled = true
     private var cachedApps: [LaunchableApplication] = []
     private var rankingDirty = true
-    private var cachedRunning = Set<String>()
-    private var cachedAll: [LauncherResult] = []
     private var searchKeys: [SearchKey] = []
     private var cachedRanked: [LauncherResult] = []
-    private var cachedQuick: [LauncherResult] = []
+    private var availableFavorites = 0
     private var cachedQuery: String?
     private var cachedMatches: [LauncherResult] = []
     func prepareResults(apps: [LaunchableApplication]) {
-        let running = ApplicationCatalog.shared.runningPaths
         let workspace = Workspace.shared
         guard
-            rankingDirty || cachedApps != apps || cachedRunning != running
+            rankingDirty || cachedApps != apps
+                || cachedFilesEnabled != (workspace.config.filesMode != false)
                 || cachedSources != workspace.config.sources || cachedSnippets != workspace.snippets
         else { return }
+        cachedFilesEnabled = workspace.config.filesMode != false
         cachedSources = workspace.config.sources
         cachedSnippets = workspace.snippets
         rankingDirty = false
         cachedApps = apps
-        cachedRunning = running
         cachedQuery = nil
-        cachedAll = allResults(apps: apps)
-        let lookup = Dictionary(cachedAll.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let fallback =
-            recentApps.map { "app:" + $0 } + apps.filter { running.contains($0.id) }.map { "app:" + $0.id } + [
-                "schedule", "timers",
-            ]
-        let available = cachedAll.map(\.id)
-        let quickIDs = usage.topThree(available: available, fallback: fallback)
-        cachedQuick = quickIDs.compactMap { lookup[$0] }
-        cachedRanked = usage.ranked(available: available, fallback: quickIDs).compactMap { lookup[$0] }
+        let items = allResults(apps: apps)
+        let lookup = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        cachedRanked = usage.ranked(available: items.map(\.id)).compactMap { lookup[$0] }
+        availableFavorites = usage.favorites.filter { lookup[$0] != nil }.count
         searchKeys = cachedRanked.map { SearchKey($0.title, $0.keywords) }
-    }
-    func quickResults(apps: [LaunchableApplication]) -> [LauncherResult] {
-        prepareResults(apps: apps)
-        return cachedQuick
     }
     private func allResults(apps: [LaunchableApplication]) -> [LauncherResult] {
         let applications = apps.map {
@@ -281,6 +386,7 @@ final class LauncherModel: ObservableObject {
             switch result.id {
             case "settings": return true
             case "calculator": return enabled.contains(.calculator)
+            case "explorer": return enabled.contains(.tools) && Workspace.shared.config.filesMode != false
             case "snippets": return enabled.contains(.snippets)
             default: return enabled.contains(.tools)
             }
@@ -298,9 +404,6 @@ final class LauncherModel: ObservableObject {
     private var toolResults: [LauncherResult] {
         [
             .init(
-                id: "schedule", title: "My Schedule", detail: "Calendar", symbol: "calendar",
-                keywords: "agenda meetings", action: .route(.schedule)),
-            .init(
                 id: "snippets", title: "Snippets", detail: "Writing", symbol: "text.quote",
                 keywords: "prompts saved text template", action: .route(.snippets)),
             .init(
@@ -313,18 +416,22 @@ final class LauncherModel: ObservableObject {
                 id: "timers", title: "Timers", detail: "Timer", symbol: "timer", keywords: "countdown focus",
                 action: .route(.timers)),
             .init(
+                id: "explorer", title: "File Explorer", detail: "Files", symbol: "folder",
+                keywords: "browse files folders finder directory tree", action: .route(.explorer)),
+            .init(
+                id: "system-appearance", title: "Toggle System Appearance", detail: "macOS",
+                symbol: "circle.lefthalf.filled", keywords: "light mode dark mode theme switch",
+                action: .toggleSystemAppearance),
+            .init(
                 id: "settings", title: "Switcharoo Settings", detail: "Settings", symbol: "gearshape",
                 keywords: "preferences", action: .route(.settings)),
         ]
     }
-    @Published var selectedID = "schedule"
+    @Published var selectedID = ""
     @Published var route: LauncherRoute = .search
     @Published var focusGeneration = 0
     @Published var message = ""
     var didChangeRoute: (() -> Void)?
-    var recentApps: [String] = UserDefaults.standard.stringArray(forKey: "launcher.recent-apps") ?? [] {
-        didSet { rankingDirty = true }
-    }
     private(set) var suspended = false
     func open(_ route: LauncherRoute, resume: Bool) {
         let continuing = resume && suspended && self.route == route
@@ -332,11 +439,12 @@ final class LauncherModel: ObservableObject {
         if !continuing { navigate(route) }
     }
     func hide(suspend: Bool) {
+        scoped.stop(remember: suspend)
+        if !suspend { setScope(.main); explorer = nil }
         suspended = suspend && !(route == .dictation && Dictation.shared.compact)
         addingWidget = false
-        actionItem = nil
-        showingPinPicker = false
-        if route == .dictation { Dictation.shared.cancel(); Dictation.shared.compact = false }
+        if !suspended { actionItem = nil }
+        if route == .dictation { Dictation.shared.cancel(keepOverlay: true) }
         if !suspended {
             if route == .reader || staged { clearDocument() }
             if route.isLookup { route = .search }
@@ -344,6 +452,10 @@ final class LauncherModel: ObservableObject {
         }
     }
     func navigate(_ route: LauncherRoute) {
+        if actionItem != nil { actionItem = nil }
+        if route != .explorer { explorer = nil }
+        if route != .search { scoped.stop(remember: route == .explorer) }
+        if route == .search && !Workspace.shared.config.launcherScopes.contains(scope) { setScope(.main) }
         if route == .settings {
             filterPinned = false
             settingsSection = "General"
@@ -358,6 +470,7 @@ final class LauncherModel: ObservableObject {
         didChangeRoute?()
     }
     func back() {
+        if actionItem != nil { actionItem = nil; return }
         if route == .dictation {
             if Dictation.shared.compact {
                 LauncherController.shared.dismiss(restoreFocus: true)
@@ -390,11 +503,20 @@ final class LauncherModel: ObservableObject {
             openSection("Voice")
             return
         }
+        if route == .settings && settingsSection == "Tab modes" {
+            openSection("Search")
+            return
+        }
         if route == .settings && settingsSection != "General" {
             openSection("General")
             return
         }
+        if route == .explorer {
+            navigate(.search)
+            return
+        }
         if route == .search {
+            if scope != .main { setScope(.main); return }
             LauncherController.shared.dismiss(restoreFocus: true)
         } else {
             navigate(.search)
@@ -424,7 +546,7 @@ final class LauncherModel: ObservableObject {
                     action: .openURL(url))
             ]
         } else {
-            cachedMatches = SearchKey.matches(trimmed, in: searchKeys).map { cachedRanked[$0] }
+            cachedMatches = SearchKey.matches(trimmed, in: searchKeys, favoriteCount: availableFavorites).map { cachedRanked[$0] }
         }
         return cachedMatches
     }
@@ -457,6 +579,14 @@ final class LauncherModel: ObservableObject {
             saveUsage()
         }
         switch result.action {
+        case .toggleSystemAppearance:
+            guard let system = SystemAppearance.current else {
+                message = "This version of macOS doesn’t support switching appearance from Switcharoo."
+                return
+            }
+            system.toggle()
+            complete()
+            LauncherController.shared.dismiss(restoreFocus: true)
         case .snippet(let id):
             if let item = Workspace.shared.snippets.first(where: { $0.id == id }) {
                 TextDelivery.copy(item.text)
@@ -473,12 +603,8 @@ final class LauncherModel: ObservableObject {
             }
         case .route(let route):
             complete()
-            navigate(route)
+            if route == .explorer { explore() } else { navigate(route) }
         case .application(let app):
-            recentApps.removeAll { $0 == app.id }
-            recentApps.insert(app.id, at: 0)
-            recentApps = Array(recentApps.prefix(20))
-            UserDefaults.standard.set(recentApps, forKey: "launcher.recent-apps")
             LauncherController.shared.dismiss()
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true

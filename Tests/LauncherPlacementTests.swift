@@ -5,6 +5,12 @@ import CoreGraphics
   var checks = 0
   func check(_ value:Bool,_ label:String) { checks += 1; if !value { fatalError(label) } }
   let display = CGRect(x:-1920,y:-400,width:1920,height:1080)
+  let usable = CGRect(x: -1850, y: -333, width: 1850, height: 975)
+  for (live, width, height) in [(false,172,40),(true,392,116)] {
+    let frame = LauncherPlacement.voiceFrame(screen:display,workArea:usable,live:live)
+    check(frame.midX == display.midX && frame.minY == usable.minY + 15, "voice overlay clears Dock")
+    check(frame.size == CGSize(width:width,height:height), "Handy voice geometry")
+  }
   let bar = CGRect(x:-1500,y:400,width:700,height:110)
   let saved = LauncherPosition(frame:bar,screen:display,displayID:42)
   check(saved.frame(size:bar.size,on:display) == bar,"round trip on negative-origin display")

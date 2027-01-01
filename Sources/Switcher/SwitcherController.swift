@@ -44,7 +44,7 @@ extension App {
     }
 
     @objc func minimizeHighlighted(_ sender: Any?) {
-        guard panel?.isVisible == true else {
+        guard panel?.presented == true else {
             NSApp.keyWindow?.miniaturize(nil)
             return
         }
@@ -69,23 +69,29 @@ extension App {
     @objc func openLauncher(_ sender: Any?) { LauncherController.shared.toggle() }
 
     @objc func handleQuit(_ sender: Any?) {
-        if panel?.isVisible == true, selectedRecord() == nil { return }
-        if panel?.isVisible == true, let r = selectedRecord() {
-            if r.pid == ProcessInfo.processInfo.processIdentifier,
-                let own = ToolWindowHost.shared.nativeWindow(r.windowID)
-            {
-                own.close()
-                keepPanelOpen()
-                refresh()
-                return
+        handleCommandQ(in: NSApp.keyWindow)
+    }
+
+    // Only the explicit status menu command should quit the background app.
+    func handleCommandQ(in window: NSWindow?) {
+        if let window, window !== panel {
+            if window === LauncherController.shared.panel {
+                LauncherController.shared.dismiss(restoreFocus: true, suspend: true)
+            } else if window.styleMask.contains(.closable), window.attachedSheet == nil {
+                window.performClose(nil)
             }
+            return
+        }
+        guard panel?.presented == true, let r = selectedRecord() else { return }
+        if r.pid == ProcessInfo.processInfo.processIdentifier {
+            guard let own = ToolWindowHost.shared.nativeWindow(r.windowID) else { return }
+            own.performClose(nil)
+        } else {
             markTerminating(r.pid)
             _ = NSRunningApplication(processIdentifier: r.pid)?.terminate()
-            keepPanelOpen()
-            refresh()
-        } else {
-            NSApplication.shared.terminate(nil)
         }
+        keepPanelOpen()
+        refresh()
     }
 
     /// Optimistically treat a pid as gone. If the actual terminate ends up
@@ -95,7 +101,7 @@ extension App {
         terminatingPids.insert(pid)
         DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) { [weak self] in
             self?.terminatingPids.remove(pid)
-            if self?.panel.isVisible == true { self?.refresh() }
+            if self?.panel.presented == true { self?.refresh() }
         }
     }
 
@@ -119,7 +125,7 @@ extension App {
     }
 
     @objc func hideHighlighted(_ sender: Any?) {
-        guard panel?.isVisible == true else {
+        guard panel?.presented == true else {
             NSApp.hide(nil)
             return
         }
@@ -134,12 +140,11 @@ extension App {
     }
 
     @objc func forceQuitHighlighted(_ sender: Any?) {
-        guard panel?.isVisible == true else { return }
+        guard panel?.presented == true else { return }
         guard let r = selectedRecord() else { return }
-        if r.pid == ProcessInfo.processInfo.processIdentifier,
-            let own = ToolWindowHost.shared.nativeWindow(r.windowID)
-        {
-            own.close()
+        if r.pid == ProcessInfo.processInfo.processIdentifier {
+            guard let own = ToolWindowHost.shared.nativeWindow(r.windowID) else { return }
+            own.performClose(nil)
             keepPanelOpen()
             refresh()
             return
@@ -208,10 +213,10 @@ extension App {
             forName: NSWindow.didResignKeyNotification,
             object: panel, queue: .main
         ) { [weak self] _ in
-            guard let self, self.panel.isVisible else { return }
+            guard let self, self.panel.presented else { return }
             // Defer one tick so NSApp.isActive reflects the post-event state.
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.panel.isVisible else { return }
+                guard let self, self.panel.presented else { return }
                 // During the suppression window (right after a management
                 // action), aggressively re-steal focus so keystrokes go
                 // back to the panel, not the newly-frontmost app.
@@ -236,8 +241,8 @@ extension App {
         let id = (n.userInfo?["id"] as? UInt32) ?? HK_FORWARD
         let quick = (id == HK_QUICK_FORWARD || id == HK_QUICK_REVERSE)
         let reverse = (id == HK_REVERSE || id == HK_QUICK_REVERSE)
-        switcharooLog("onHotkey id=\(id) quick=\(quick) reverse=\(reverse) wasVisible=\(panel.isVisible)")
-        if !panel.isVisible {
+        switcharooLog("onHotkey id=\(id) quick=\(quick) reverse=\(reverse) wasVisible=\(panel.presented)")
+        if !panel.presented {
             show(startReversed: reverse, quick: quick)
         } else {
             cycle(reverse: reverse)
@@ -245,7 +250,7 @@ extension App {
     }
 
     func show(startReversed: Bool, quick: Bool = false) {
-        if !panel.isVisible {
+        if !panel.presented {
             let launcher = LauncherController.shared
             if launcher.isVisible {
                 previousFocus.inherit(from: launcher.previousFocus)
@@ -268,7 +273,7 @@ extension App {
         view.needsDisplay = true
         let sourceApp = NSWorkspace.shared.frontmostApplication
         NSApp.activate()
-        panel.makeKeyAndOrderFront(nil)
+        panel.revealWindow(key: true)
         // In search mode, focus the text field. In quick mode, don't — there's
         // no field to type into, and panel itself receives Tab via the hotkey.
         if !quick { panel.makeFirstResponder(view.searchField) }
@@ -291,7 +296,7 @@ extension App {
             let f = NSWorkspace.shared.frontmostApplication
             let ours = f?.processIdentifier == ProcessInfo.processInfo.processIdentifier
             switcharooLog(
-                "show+150ms: frontmost=\(f?.localizedName ?? "?") panelOwnsFocus=\(ours ? "Y" : "**N**") isActive=\(NSApp.isActive) panelKey=\(self.panel.isKeyWindow) panelVisible=\(self.panel.isVisible)"
+                "show+150ms: frontmost=\(f?.localizedName ?? "?") panelOwnsFocus=\(ours ? "Y" : "**N**") isActive=\(NSApp.isActive) panelKey=\(self.panel.isKeyWindow) panelVisible=\(self.panel.presented)"
             )
         }
 
@@ -305,7 +310,7 @@ extension App {
         }
 
         WindowIndex.shared.refresh()
-        startLiveRefresh()
+        if !quick { startLiveRefresh() }
     }
 
     /// Begin polling AX for title changes on currently-listed rows. Cheap:
@@ -326,12 +331,16 @@ extension App {
     }
 
     private func refreshLiveTitles() {
-        guard panel.isVisible, !view.query.hasPrefix(">") else { return }
+        guard panel.presented, !view.query.hasPrefix(">") else { return }
         // Freeze ordering for release-to-commit. A late reply must not retarget a tap.
         guard !quickMode else { return }
         WindowIndex.shared.refresh()
         let previous = rows.indices.contains(selected) ? rows[selected] : nil
-        allRows = sortDismissedToBottom(listWindows().filter { !terminatingPids.contains($0.pid) })
+        let updated = sortDismissedToBottom(listWindows().filter { !terminatingPids.contains($0.pid) })
+        guard !allRows.elementsEqual(updated, by: {
+            $0.pid == $1.pid && $0.windowID == $1.windowID && $0.title == $1.title && $0.appName == $1.appName
+        }) else { return }
+        allRows = updated
         let filtered = filterWindows(allRows, query: view.query)
         let next =
             previous.flatMap { old in
@@ -382,27 +391,28 @@ extension App {
         view.needsDisplay = true
     }
 
-    /// Panel dismissal — always immediate. A switcher that animates on the way
-    /// out is a switcher that is still on screen when you have already moved on,
-    /// so there is no fade and no preference to turn one on.
+    // Clear the logical selection immediately. Reopening cancels the old
+    // dismissal before it can clear a newly populated view.
     func dismissPanel() {
+        guard panel.presented else { return }
         stopLiveRefresh()
         quickMode = false
         selected = -1
-        view.selected = -1
         rows = []
         allRows = []
         matches = []
         pageStart = 0
-        view.rows = []
-        view.query = ""
-        view.searchField.stringValue = ""
-        panel.orderOut(nil)
+        panel.dismissWindow { [weak self] in
+            self?.view.selected = -1
+            self?.view.rows = []
+            self?.view.query = ""
+            self?.view.searchField.stringValue = ""
+        }
     }
 
     func commit() {
         // Late key/field-editor callbacks must never activate an abandoned row.
-        guard panel.isVisible, selected >= 0, selected < rows.count else { return }
+        guard panel.presented, selected >= 0, selected < rows.count else { return }
         if selected >= 0, selected < rows.count, let id = rows[selected].commandID {
             if id.hasPrefix("tool:") {
                 dismissPanel()
@@ -447,7 +457,7 @@ extension App {
     }
 
     func cancel() {
-        guard panel.isVisible else { return }
+        guard panel.presented else { return }
         switcharooLog("cancel: panel cancelled (Esc / cancelOperation)")
         dismissPanel()
         if previousFocus.applicationPID != nil { previousFocus.restore() } else { NSApp.hide(nil) }
@@ -474,7 +484,7 @@ extension App {
         if q.hasPrefix(">") {
             let term = String(q.dropFirst()).trimmingCharacters(in: .whitespaces).lowercased()
             let manager = WindowManager.shared
-            var actions = SwitcharooTool.allCases.filter { term.isEmpty || $0.keywords.contains(term) }.map {
+            var actions = SwitcharooTool.allCases.filter { $0 != .schedule && (term.isEmpty || $0.keywords.contains(term)) }.map {
                 ("tool:\($0.id)", $0.title)
             }
             actions += manager.configuration.commands.filter {

@@ -1,6 +1,43 @@
 import Foundation
 import SoulverCore
 
+/// The engine can silently discard a partial English suffix and return just
+/// the leading clock. Recognize only prefixes in their grammatical position.
+enum TemporalInput {
+    private static let dates = ["now", "time", "today", "tomorrow", "yesterday"]
+    private static let operators = ["plus", "minus", "+", "-", "−"]
+    private static let units = ["seconds", "minutes", "hours", "days", "weeks", "months", "years"]
+    private static let abbreviations = ["sec", "min", "hr", "hrs", "wk", "yr", "h", "s", "d"]
+    static func isClock(_ text: String) -> Bool {
+        ["now", "time"].contains(text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    }
+    static func clockPrefix(_ text: String) -> Bool {
+        guard !text.isEmpty && text.utf8.count < 4 else { return false }
+        let token = text.lowercased()
+        return token != "now" && ("now".hasPrefix(token) || "time".hasPrefix(token))
+    }
+    static func unfinished(_ text: String) -> Bool {
+        guard let first = text.first(where: { !$0.isWhitespace }),
+              "nty".contains(first.lowercased()) else { return false }
+        let words = text.lowercased().replacingOccurrences(of: "+", with: " + ")
+            .replacingOccurrences(of: "-", with: " - ").replacingOccurrences(of: "−", with: " − ")
+            .split(whereSeparator: \.isWhitespace).map(String.init)
+        guard words.count >= 2, dates.contains(words[0]), let last = words.last else { return false }
+        let previous = words[words.count - 2]
+        if dates.contains(previous), operators.contains(where: { $0.hasPrefix(last) }) { return true }
+        if operators.contains(previous) {
+            return !dates.contains(last) && dates.contains(where: { $0.hasPrefix(last) })
+        }
+        guard words.contains(where: operators.contains) else { return false }
+        let conversions = ["in", "to", "as"]
+        if conversions.contains(previous) || Double(previous) != nil {
+            if abbreviations.contains(last) || units.contains(last + "s") || units.contains(last) { return false }
+            return units.contains { $0.hasPrefix(last) }
+        }
+        return conversions.contains { $0.hasPrefix(last) }
+    }
+}
+
 struct CalculatorCurrencyRequest: Codable, Equatable {
     let source: String
     let target: String
@@ -37,7 +74,8 @@ final class SoulverCalculator {
                 options: [.regularExpression, .caseInsensitive])
         guard query.count <= 400 else { return .init(error: "Expression is too long") }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.range(of: #"(?:[+*/^−-]|\b(?:in|to|per|of|at))\s*$"#, options: .regularExpression) != nil
+        if TemporalInput.unfinished(trimmed)
+            || trimmed.range(of: #"(?:[+*/^−-]|\b(?:in|to|per|of|at))\s*$"#, options: .regularExpression) != nil
             || query.filter({ $0 == "(" }).count > query.filter({ $0 == ")" }).count
         {
             return .init(incomplete: true)

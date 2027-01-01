@@ -1,0 +1,1 @@
+[MediaRemote Adapter](https://github.com/ungive/mediaremote-adapter/tree/9e9dcbe4f05e322a35e818c256b3e960c3a74f28) by Jonas van den Berg and contributors. Vendored source, build definition and launcher at commit `9e9dcbe4f05e322a35e818c256b3e960c3a74f28`. See LICENSE for the BSD 3-Clause terms.
