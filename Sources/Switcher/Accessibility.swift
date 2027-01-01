@@ -61,18 +61,46 @@ func axID(_ window: AXUIElement) -> CGWindowID? {
     guard axGetWindow?(window, &id) == .success, id != 0 else { return nil }
     return id
 }
+/// AXWindows may only cover the current Space. Books, for example, can
+/// publish its fullscreen reader only through AXMainWindow and AXFocusedWindow.
 func axWindows(_ pid: pid_t) -> [AXUIElement]? {
-    var raw: CFTypeRef?
-    guard AXUIElementCopyAttributeValue(axApp(pid), kAXWindowsAttribute as CFString, &raw) == .success
-    else { return nil }
-    return raw as? [AXUIElement]
+    let values = axValues(axApp(pid), [kAXWindowsAttribute, kAXMainWindowAttribute, kAXFocusedWindowAttribute])
+    let listed = values[kAXWindowsAttribute] as? [AXUIElement]
+    var windows = listed ?? []
+    for key in [kAXMainWindowAttribute, kAXFocusedWindowAttribute] {
+        guard let value = values[key], CFGetTypeID(value) == AXUIElementGetTypeID(),
+              !windows.contains(where: { CFEqual($0, value) }) else { continue }
+        windows.append(value as! AXUIElement)
+    }
+    return listed == nil && windows.isEmpty ? nil : windows
 }
 func axWindow(_ pid: pid_t, _ windowID: CGWindowID) -> AXUIElement? {
     guard windowID != 0 else { return nil }
-    // Looking for a specific ID never needs to read every other window's role.
+    if let known = WindowIndex.shared.element(pid, windowID), axID(known) == windowID { return known }
     guard let match = axWindows(pid)?.first(where: { axID($0) == windowID }) else { return nil }
     AXUIElementSetMessagingTimeout(match, 0.12)
     return match
+}
+
+/// AppKit stores document commands under these identifiers in every locale.
+/// Only query this on the index worker for an unresolved fullscreen pair.
+func axWindowMenu(_ pid: pid_t) -> [(title: String, item: AXUIElement)] {
+    func children(_ element: AXUIElement) -> [AXUIElement] {
+        AXUIElementSetMessagingTimeout(element, 0.08)
+        return axValues(element, [kAXChildrenAttribute])[kAXChildrenAttribute] as? [AXUIElement] ?? []
+    }
+    guard let bar = axValues(axApp(pid), [kAXMenuBarAttribute])[kAXMenuBarAttribute],
+          CFGetTypeID(bar) == AXUIElementGetTypeID(),
+          let item = children(bar as! AXUIElement).first(where: {
+              axValues($0, [kAXIdentifierAttribute])[kAXIdentifierAttribute] as? String == "com.apple.menu.window"
+          }), let menu = children(item).first else { return [] }
+    return children(menu).compactMap { command in
+        let values = axValues(command, [kAXIdentifierAttribute, kAXTitleAttribute, kAXEnabledAttribute])
+        guard values[kAXIdentifierAttribute] as? String == "makeKeyAndOrderFront:",
+              values[kAXEnabledAttribute] as? Bool == true,
+              let title = values[kAXTitleAttribute] as? String, !title.isEmpty else { return nil }
+        return (title, command)
+    }
 }
 
 // MARK: - Raise a specific window ----------------------------------------------
@@ -122,6 +150,14 @@ func raise(_ w: WindowRecord) {
         _ = AXUIElementSetAttributeValue(axWin, kAXMainAttribute as CFString, kCFBooleanTrue)
         focusErr = AXUIElementSetAttributeValue(axWin, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         axMatched = true
+    } else if let command = WindowIndex.shared.menuItem(for: w) {
+        // Never press a stale or repurposed menu item.
+        let values = axValues(command, [kAXIdentifierAttribute, kAXTitleAttribute])
+        if values[kAXIdentifierAttribute] as? String == "makeKeyAndOrderFront:",
+           values[kAXTitleAttribute] as? String == w.title {
+            focusErr = AXUIElementPerformAction(command, kAXPressAction as CFString)
+            axMatched = focusErr == .success
+        }
     }
     let axMs = (CACurrentMediaTime() - t0) * 1000
     switcharooLog("raise: z before: \(zorderSnapshot())")

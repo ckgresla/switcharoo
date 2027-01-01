@@ -4,7 +4,9 @@ import ApplicationServices
 /// The main thread owns the index. Slow apps cannot hold up the hotkey handler.
 final class WindowIndex {
     static let shared = WindowIndex()
-    struct Entry: Equatable {
+    struct Entry {
+        let element: AXUIElement?
+        var menuItem: AXUIElement? = nil
         let id: CGWindowID
         let title: String
         let fullscreen: Bool
@@ -15,6 +17,12 @@ final class WindowIndex {
         let entries: [Entry]
         let stamp: TimeInterval
     }
+    private struct Surface {
+        let id: CGWindowID
+        let title: String
+        let fillsDisplay: Bool
+    }
+    private var surfaces: [pid_t: [Surface]] = [:]
     private var snapshots: [pid_t: Snapshot] = [:]
     private var icons: [pid_t: (NSRunningApplication, NSImage)] = [:]
     private var busy = Set<pid_t>()
@@ -39,9 +47,11 @@ final class WindowIndex {
         runningObserver = NSWorkspace.shared.observe(\.runningApplications, options: [.new]) { [weak self] _, _ in
             DispatchQueue.main.async { self?.runningApps = nil }
         }
-        refresh()
-        // Prime WindowServer and AppKit metadata after startup, before a hotkey.
-        DispatchQueue.main.async { _ = self.rows() }
+        // Prime WindowServer before AX so even a cold launch can reconcile Spaces.
+        DispatchQueue.main.async {
+            _ = self.rows()
+            self.refresh()
+        }
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
                      NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification]
         {
@@ -54,13 +64,29 @@ final class WindowIndex {
             }
         }
     }
-    private static func collect(_ pid: pid_t) -> [Entry]? {
-        guard let windows = axWindows(pid) else { return nil }
-        if windows.isEmpty { return [] }
+    func element(_ pid: pid_t, _ id: CGWindowID) -> AXUIElement? {
+        guard let snap = snapshots[pid], !snap.app.isTerminated else { return nil }
+        return snap.entries.first { $0.standard && $0.id == id }?.element
+    }
+
+    func menuItem(for row: WindowRecord) -> AXUIElement? {
+        guard let snap = snapshots[row.pid], !snap.app.isTerminated else { return nil }
+        return snap.entries.first { $0.id == row.windowID && $0.title == row.title }?.menuItem
+    }
+
+    private static func collect(_ pid: pid_t, previous: [Entry], surfaces: [Surface]) -> [Entry]? {
+        guard var windows = axWindows(pid) else { return nil }
+        // Activating either Space can hide the other window from all three
+        // attributes. Recheck the actual elements, never just replay old titles.
+        let listed = Set(windows)
+        for old in previous where old.standard {
+            if let element = old.element, !listed.contains(element) { windows.append(element) }
+        }
+        var visited = Set<CGWindowID>()
         var entries = [Entry]()
         for window in windows {
             AXUIElementSetMessagingTimeout(window, 0.08)
-            guard let id = axID(window) else { continue }
+            guard let id = axID(window), visited.insert(id).inserted else { continue }
             let values = axValues(window, [kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute,
                 "AXFullScreen", kAXMainAttribute, kAXCloseButtonAttribute, kAXMinimizeButtonAttribute])
             guard let role = values[kAXRoleAttribute] as? String else { continue }
@@ -74,9 +100,25 @@ final class WindowIndex {
                 main: main, hasTitle: hasTitle, hasControls: controls)
                 || (role == kAXWindowRole && WindowEligibility.switchableDialog(
                     subrole: subrole, main: main, hasTitle: hasTitle, hasControls: controls))
-            entries.append(Entry(id: id, title: title, fullscreen: full, standard: standard))
+            entries.append(Entry(element: window, id: id, title: title, fullscreen: full, standard: standard))
         }
-        return entries.isEmpty ? nil : entries
+        // On a cold start the sibling may have never been an AX window here.
+        // Match a native Window menu command only when the mapping is unique.
+        let fullscreen = entries.contains { $0.standard && $0.fullscreen }
+        let unresolved = surfaces.filter { !visited.contains($0.id) && (fullscreen || $0.fillsDisplay) }
+        if !unresolved.isEmpty {
+            let commands = axWindowMenu(pid)
+            let known = Set(entries.map(\.title))
+            let titles = commands.map(\.title).filter { !known.contains($0) }
+            for surface in unresolved {
+                guard let title = WindowEligibility.menuTitle(for: surface.title,
+                    unresolved: unresolved.map(\.title), available: titles),
+                    let command = commands.first(where: { $0.title == title }) else { continue }
+                entries.append(Entry(element: nil, menuItem: command.item, id: surface.id, title: title,
+                                     fullscreen: surface.fillsDisplay, standard: true))
+            }
+        }
+        return entries
     }
     func refresh(only: pid_t? = nil) {
         guard AXIsProcessTrusted() else { return }
@@ -89,8 +131,10 @@ final class WindowIndex {
             if only == nil, let snap = snapshots[pid], now - snap.stamp < 0.32 { continue }
             guard busy.insert(pid).inserted else { continue }
             if icons[pid] == nil, let icon = app.icon { icons[pid] = (app, icon) }
+            let previous = snapshots[pid]?.entries ?? []
+            let candidates = surfaces[pid] ?? []
             queue.addOperation {
-                let entries = Self.collect(pid)
+                let entries = Self.collect(pid, previous: previous, surfaces: candidates)
                 DispatchQueue.main.async {
                     self.busy.remove(pid)
                     guard !app.isTerminated, let entries else { return }
@@ -110,7 +154,7 @@ final class WindowIndex {
         for (pid, snap) in recent {
             for entry in snap.entries {
                 confirmed[pid, default: [:]][entry.id] = entry
-                if entry.standard && WindowEligibility.keepMissing(fullscreen: entry.fullscreen, age: now - snap.stamp) {
+                if entry.standard && entry.menuItem == nil && WindowEligibility.keepMissing(fullscreen: entry.fullscreen, age: now - snap.stamp) {
                     retained[pid, default: []].append(entry)
                 }
             }
@@ -120,7 +164,10 @@ final class WindowIndex {
         var other = [pid_t: [WindowRecord]]()
         var provisional = [pid_t: (candidate: WindowEligibility.Candidate, title: String, order: Int)]()
         var represented = Set<pid_t>()
+        var regularDocuments = Set<pid_t>()
+        var fullscreenDocuments = Set<pid_t>()
         let displays = NSScreen.screens.map { $0.frame.size }
+        surfaces.removeAll(keepingCapacity: true)
         let own = ProcessInfo.processInfo.processIdentifier
         func row(_ app: NSRunningApplication, _ id: CGWindowID, _ title: String) -> WindowRecord {
             let pid = app.processIdentifier
@@ -146,20 +193,33 @@ final class WindowIndex {
                 guard let app = lookup[pid] else { continue }
                 let title = info[kCGWindowName as String] as? String ?? ""
                 let entry = confirmed[pid]?[id]
-                if let entry {
+                if let entry, entry.menuItem == nil {
                     guard entry.standard else { continue }
+                    if entry.fullscreen { fullscreenDocuments.insert(pid) }
+                    else { regularDocuments.insert(pid) }
                 } else {
-                    guard retained[pid] == nil, !represented.contains(pid) else { continue }
                     let bounds = info[kCGWindowBounds as String] as? [String: CGFloat] ?? [:]
                     let size = CGSize(width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0)
                     let candidate = WindowEligibility.Candidate(id: id, size: size,
                         alpha: info[kCGWindowAlpha as String] as? Double ?? 1,
                         hasTitle: !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                         onScreen: onScreen, fillsDisplay: displays.contains(size))
-                    if candidate.preferred(over: provisional[pid]?.candidate) {
-                        provisional[pid] = (candidate, title, order)
+                    if candidate.eligible {
+                        surfaces[pid, default: []].append(Surface(id: id, title: title, fillsDisplay: candidate.fillsDisplay))
                     }
-                    continue
+                    // A titled display-sized window can be a separate Space
+                    // even when this process already has a desktop window.
+                    if let entry {
+                        if entry.fullscreen { fullscreenDocuments.insert(pid) }
+                        else { regularDocuments.insert(pid) }
+                    } else if candidate.isFullscreenDocument {
+                        fullscreenDocuments.insert(pid)
+                    } else {
+                        if candidate.preferred(over: provisional[pid]?.candidate) {
+                            provisional[pid] = (candidate, title, order)
+                        }
+                        continue
+                    }
                 }
                 item = row(app, id, entry?.title.nonEmpty ?? title)
             }
@@ -168,11 +228,15 @@ final class WindowIndex {
             if onScreen { visible.append((order, item)) } else { other[pid, default: []].append(item) }
         }
 
-        for (pid, fallback) in provisional where !represented.contains(pid) {
-            guard let app = lookup[pid] else { continue }
+        for (pid, fallback) in provisional {
+            let missing = retained[pid] ?? []
+            guard let app = lookup[pid], fallback.candidate.allowDesktopFallback(
+                hasDesktop: regularDocuments.contains(pid) || missing.contains { !$0.fullscreen },
+                hasFullscreen: fullscreenDocuments.contains(pid) || missing.contains { $0.fullscreen })
+            else { continue }
             let item = row(app, fallback.candidate.id, fallback.title)
             if fallback.candidate.onScreen { visible.append((fallback.order, item)) }
-            else { other[pid] = [item] }
+            else { other[pid, default: []].append(item) }
             represented.insert(pid)
         }
         var result = visible.sorted { $0.0 < $1.0 }.map(\.1)
