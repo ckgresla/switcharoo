@@ -1,25 +1,30 @@
-import AppKit
 import AVFoundation
+import AppKit
 
 // Compose offscreen native captures at their original scale. The cursor and
 // transitions are scripted so a repeatable demo needs no screen access.
 let output = URL(fileURLWithPath: CommandLine.arguments[1])
 let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
 let fps: Int32 = 30
-let width = 1800, height = 1500
-let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
-    AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-    AVVideoCompressionPropertiesKey: [
-        AVVideoAverageBitRateKey: 5_000_000, AVVideoMaxKeyFrameIntervalKey: 12,
-        AVVideoAllowFrameReorderingKey: false
-    ]
-])
-let buffers = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-    kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-    kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
-    kCVPixelBufferCGImageCompatibilityKey as String: true,
-    kCVPixelBufferCGBitmapContextCompatibilityKey as String: true
-])
+let width = 1920
+let height = 1080
+let input = AVAssetWriterInput(
+    mediaType: .video,
+    outputSettings: [
+        AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
+        AVVideoCompressionPropertiesKey: [
+            AVVideoAverageBitRateKey: 1_450_000, AVVideoMaxKeyFrameIntervalKey: 24,
+            AVVideoAllowFrameReorderingKey: false,
+        ],
+    ])
+let buffers = AVAssetWriterInputPixelBufferAdaptor(
+    assetWriterInput: input,
+    sourcePixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+        kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
+        kCVPixelBufferCGImageCompatibilityKey as String: true,
+        kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+    ])
 writer.add(input)
 writer.shouldOptimizeForNetworkUse = true
 guard writer.startWriting() else { fatalError(String(describing: writer.error)) }
@@ -32,7 +37,8 @@ func render(_ draw: () -> Void) -> CVPixelBuffer {
     guard status == 0, let pixel else { fatalError("Missing video buffer") }
     CVPixelBufferLockBaseAddress(pixel, [])
     defer { CVPixelBufferUnlockBaseAddress(pixel, []) }
-    let context = CGContext(data: CVPixelBufferGetBaseAddress(pixel), width: width, height: height,
+    let context = CGContext(
+        data: CVPixelBufferGetBaseAddress(pixel), width: width, height: height,
         bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pixel),
         space: CGColorSpace(name: CGColorSpace.sRGB)!,
         bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)!
@@ -50,284 +56,254 @@ func emit(_ pixel: CVPixelBuffer, count: Int = 1) {
             Thread.sleep(forTimeInterval: 0.003)
         }
         let time = CMTime(value: frameNumber, timescale: fps)
-        guard buffers.append(pixel, withPresentationTime: time) else { fatalError(String(describing: writer.error)) }
+        guard buffers.append(pixel, withPresentationTime: time) else {
+            fatalError(String(describing: writer.error))
+        }
         frameNumber += 1
     }
 }
 
 var cache: [String: NSImage] = [:]
 func asset(_ name: String) -> NSImage {
-    if let image = cache[name] { return image }
-    let path = "/tmp/switcharoo-readme-" + name + ".png"
-    guard let image = NSImage(contentsOfFile: path) else { fatalError("Missing " + path) }
-    let w: CGFloat = ["clock", "date"].contains(name) ? 204 : name == "picker" ? 316 : ["reader","org"].contains(name) ? 700 : name == "recording" ? 334 : name.hasPrefix("live-") ? 492 : 600
-    image.size = CGSize(width: w, height: round(w * image.size.height / image.size.width))
+    if let ready = cache[name] { return ready }
+    let prefix = ["actions-", "style-", "explorer-"].contains(where: name.hasPrefix) ? "" : "readme-"
+    let file = "/tmp/switcharoo-" + prefix + name + ".png"
+    guard let rep = NSBitmapImageRep(data: try! Data(contentsOf: URL(fileURLWithPath: file))) else {
+        fatalError("Missing " + file)
+    }
+    // Captures can come from either a Retina or a standard display.
+    let density: CGFloat
+    if name == "compact" {
+        density = CGFloat(rep.pixelsWide) / 600
+    } else {
+        density = CGFloat(asset("compact").representations[0].pixelsWide) / 600
+    }
+    let image = NSImage(
+        size: CGSize(width: CGFloat(rep.pixelsWide) / density, height: CGFloat(rep.pixelsHigh) / density))
+    image.addRepresentation(rep)
     cache[name] = image
     return image
 }
 
-typealias Point = CGPoint
-let center = Point(x: 450, y: 408)
-func lerp(_ a: Double, _ b: Double, _ t: Double) -> Double { a + (b - a) * t }
-func mix(_ a: Point, _ b: Point, _ t: Double) -> Point {
-    Point(x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t))
+let logo = NSImage(contentsOfFile: "Resources/MenuKangaroo.png")!
+let ink = NSColor(white: 0.10, alpha: 1)
+let paper = NSGradient(starting: NSColor(white: 0.988, alpha: 1), ending: NSColor(white: 0.916, alpha: 1))!
+func ease(_ t: CGFloat) -> CGFloat {
+    let x = min(1, max(0, t))
+    return x * x * (3 - 2 * x)
 }
-func box(_ name: String, _ p: Point) -> CGRect {
-    let size = asset(name).size
-    return CGRect(x: p.x - size.width/2, y: p.y - size.height/2, width: size.width, height: size.height)
+func label(
+    _ string: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ weight: NSFont.Weight,
+    right: Bool = false, color: NSColor = ink
+) {
+    let text = NSAttributedString(
+        string: string,
+        attributes: [
+            .foregroundColor: color, .font: NSFont.systemFont(ofSize: size, weight: weight),
+        ])
+    text.draw(at: CGPoint(x: right ? x - text.size().width : x, y: y - text.size().height / 2))
 }
-func shade(_ white: Double, _ alpha: Double = 1) -> NSColor { NSColor(white: white, alpha: alpha) }
-func panel(_ name: String, _ p: Point, _ alpha: CGFloat = 1) {
-    guard alpha > 0 else { return }
-    NSGraphicsContext.saveGraphicsState()
-    let shadow = NSShadow()
-    shadow.shadowBlurRadius = 18
-    shadow.shadowOffset = NSSize(width: 0, height: -6)
-    shadow.shadowColor = shade(0, 0.115)
-    shadow.set()
-    asset(name).draw(in: box(name, p), from: .zero, operation: .sourceOver, fraction: alpha)
-    NSGraphicsContext.restoreGraphicsState()
-}
-func pointer(_ p: Point, _ pressed: Bool) {
-    NSGraphicsContext.saveGraphicsState()
-    if pressed {
-        shade(0.46, 0.19).setFill()
-        NSBezierPath(ovalIn: NSRect(x: p.x-16, y: p.y-16, width: 32, height: 32)).fill()
-    }
-    let path = NSBezierPath()
-    path.move(to: p)
-    for (x, y) in [(0,20), (5,15), (9,23), (13,21), (9,14), (16,14)] {
-        path.line(to: Point(x: p.x + Double(x), y: p.y - Double(y)))
-    }
-    path.close()
-    path.lineJoinStyle = .round
-    path.lineWidth = 2.7
-    NSColor.white.setStroke()
-    path.stroke()
-    shade(0.09).setFill()
-    path.fill()
-    NSGraphicsContext.restoreGraphicsState()
-}
-var name = "compact", label = "Switcharoo"
-var pos = center, dark = 0.0
-var cursor: Point?, clock: Point?
-var picker = 0.0, caret = false, down = false
-let popover = Point(x: 465, y: 345)
-func scene(old: String? = nil, origin: Point = center, progress: Double = 1) {
-    shade(lerp(0.934, 0.085, dark)).setFill()
-    CGRect(x: 0, y: 0, width: 900, height: 750).fill()
-    if name.hasPrefix("layout") || name.hasPrefix("grip-") {
-        let grid = NSBezierPath()
-        grid.lineWidth = 1
-        grid.setLineDash([5, 6], count: 2, phase: 0)
-        for f in [1.0 / 3.0, 0.5, 2.0 / 3.0] {
-            grid.move(to: Point(x: 900*f, y: 74))
-            grid.line(to: Point(x: 900*f, y: 750))
-            grid.move(to: Point(x: 0, y: 74+676*f))
-            grid.line(to: Point(x: 900, y: 74+676*f))
-        }
-        shade(0, 0.13).setStroke()
-        grid.stroke()
-    }
-    if let clock { panel("clock", clock) }
-    if let old, progress < 1 {
-        let a = box(old, origin), b = box(name, pos)
-        let region = CGRect(x: lerp(a.minX,b.minX,progress), y: lerp(a.minY,b.minY,progress),
-            width: lerp(a.width,b.width,progress), height: lerp(a.height,b.height,progress))
-        let clip = NSBezierPath(roundedRect: region, xRadius: 25, yRadius: 25)
-        NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowBlurRadius = 18
-        shadow.shadowOffset = NSSize(width: 0, height: -6)
-        shadow.shadowColor = shade(0, 0.115)
-        shadow.set()
-        shade(lerp(1, 0.137, dark)).setFill()
-        clip.fill()
-        NSGraphicsContext.restoreGraphicsState()
-        NSGraphicsContext.saveGraphicsState()
-        clip.addClip()
-        for (key, rect, alpha) in [(old,a,1-progress), (name,b,progress)] {
-            let target = CGRect(x: region.midX - rect.width/2, y: region.maxY - rect.height,
-                                width: rect.width, height: rect.height)
-            asset(key).draw(in: target, from: .zero, operation: .sourceOver, fraction: alpha)
-        }
-        NSGraphicsContext.restoreGraphicsState()
-    } else {
-        panel(name, pos)
-    }
-    if caret {
-        shade(0.1).setFill()
-        CGRect(x: pos.x-238, y: pos.y-12, width: 1.5, height: 24).fill()
-    }
-    if picker > 0 { panel("picker", popover, picker) }
-    let attrs: [NSAttributedString.Key: Any] = [
-        .font: NSFont.systemFont(ofSize: 16, weight: .medium), .foregroundColor: shade(lerp(0.36,0.73,dark))
-    ]
-    let size = label.size(withAttributes: attrs)
-    label.draw(at: Point(x: round(450-size.width/2), y: 34), withAttributes: attrs)
-    if let cursor { pointer(cursor, down) }
+func capsule(_ rect: CGRect, _ radius: CGFloat, _ color: NSColor) {
+    color.setFill()
+    NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
 }
 
-func hold(_ seconds: Double) {
-    autoreleasepool { emit(render { scene() }, count: Int((Double(fps)*seconds).rounded())) }
+// All coordinates in the overlay callback are in the original capture's points.
+func card(
+    _ name: String, _ t: CGFloat, x: CGFloat = 480, y: CGFloat = 274,
+    zoom: CGFloat = 1, overlay: ((CGSize) -> Void)? = nil
+) {
+    let image = asset(name)
+    let size = image.size
+    let scale = min(398 / size.height, 768 / size.width, zoom) * (1 - 0.036 * (1 - ease(t / 0.34)))
+    let cg = NSGraphicsContext.current!.cgContext
+    cg.saveGState()
+    cg.translateBy(x: x - size.width * scale / 2, y: y - size.height * scale / 2 - 8 * (1 - ease(t / 0.32)))
+    cg.scaleBy(x: scale, y: scale)
+    cg.interpolationQuality = .high
+    cg.saveGState()
+    cg.setShadow(
+        offset: CGSize(width: 0, height: -10), blur: 38, color: NSColor.black.withAlphaComponent(0.13).cgColor)
+    let bounds = CGRect(origin: .zero, size: size)
+    image.draw(in: bounds)
+    cg.restoreGState()
+    overlay?(size)
+    cg.restoreGState()
 }
-func animate(_ frames: Int, _ draw: (Double) -> Void) {
-    for i in 1...frames {
-        let f = Double(i)/Double(frames)
-        autoreleasepool { emit(render { draw(f*f*(3-2*f)) }) }
+func click(_ x: CGFloat, _ y: CGFloat, _ t: CGFloat) {
+    guard t > 0 && t < 0.56 else { return }
+    let r = 5 + 18 * ease(t / 0.56)
+    let color = NSColor(srgbRed: 0.247, green: 0.471, blue: 0.71, alpha: 1)
+    capsule(
+        CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r), r,
+        color.withAlphaComponent(0.3 * (1 - ease(t / 0.56))))
+    capsule(CGRect(x: x - 4, y: y - 4, width: 8, height: 8), 4, color.withAlphaComponent(1 - ease(t / 0.44)))
+}
+func typing(_ name: String, _ text: String, _ t: CGFloat) {
+    let count = Int(min(CGFloat(text.count), max(0, t * 11)))
+    if count == text.count {
+        card(name, t - CGFloat(count) / 11)
+        return
+    }
+    card("compact", 1) { _ in
+        let part = String(text.prefix(count))
+        let w = (part as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 20)]).width
+        label(part, 63, 36, 20, .regular)
+        capsule(CGRect(x: 65 + w, y: 24, width: 1.6, height: 24), 0.8, ink)
     }
 }
-func show(_ key: String, _ caption: String, _ duration: Double, at point: Point = center,
-          night: Bool = false, frames: Int = 7) {
-    print(key, Double(frameNumber) / Double(fps))
-    let old = name, origin = pos, before = dark
-    name = key
-    pos = point
-    label = caption
-    caret = false
-    cursor = nil
-    down = false
-    animate(frames) { t in
-        dark = lerp(before, night ? 1 : 0, t)
-        scene(old: old, origin: origin, progress: t)
+struct Scene {
+    let duration: CGFloat, section: String, caption: String, keys: String
+    let draw: (CGFloat) -> Void
+    init(
+        _ duration: CGFloat, _ section: String, _ caption: String, _ keys: String,
+        _ draw: @escaping (CGFloat) -> Void
+    ) {
+        (self.duration, self.section, self.caption, self.keys, self.draw) = (duration, section, caption, keys, draw)
     }
-    hold(duration)
 }
-func move(_ target: Point, frames: Int = 13) {
-    let from = cursor ?? Point(x: target.x+42, y: target.y-49)
-    animate(frames) { t in cursor = mix(from,target,t); scene() }
+let scenes: [Scene] = [
+    Scene(2.8, "Launcher", "Check the time without leaving your keyboard", "⌥ ⌘ Space") { t in
+        typing("now", "now", t - 0.65)
+    },
+    Scene(2.1, "Launcher", "Launch an app", "Return") { t in typing("launcher", "Finder", t) },
+    Scene(3.2, "Calculator", "Convert units as you type", "Return to copy") { t in
+        typing("calculator", "(1 GB per second) in Mb", t * 1.55)
+    },
+    Scene(2.3, "Calculator", "Plot a function", "sin(x)") { t in typing("inline-graph", "sin(x)", t) },
+    Scene(2.2, "Calculator", "Compare curves in the same plot", "sin(x); cos(x)") { card("compare-dark", $0) },
+    Scene(2, "Calculator", "Explore a curve with sliders", "a*x² + b") { card("parameter-dark", $0) },
+    Scene(2.9, "Window switcher", "Find a window by its title", "⌥ Tab") { t in
+        if t < 1.15 { card("style-window-search", t) } else { card("style-window-filter", t - 1.15) }
+    },
+    Scene(2, "Actions", "Keep a favorite at the top", "⌘ K") { t in
+        card("actions-menu", t) { size in click(118, size.height - 268, t - 1.46) }
+    },
+    Scene(2.3, "Files", "Search filenames and contents", "Tab") { card("file-mode", $0) },
+    Scene(1.8, "File Explorer", "Open the folder in columns", "⌥ Return") { card("explorer-columns", $0) },
+    Scene(2.1, "File Explorer", "Move through files with a live preview", "H  J  K  L") {
+        card("explorer-file", $0)
+    },
+    Scene(1.9, "File Explorer", "Switch to an outline", "V") { card("explorer-outline", $0) },
+    Scene(3.7, "Text", "Paste Markdown or Org and press Return", "⌘ V   ↵") { t in
+        if t < 1.12 { card("paste", t) } else { card("reader", t - 1.12) }
+    },
+    Scene(3.6, "Snippets", "Reuse a prompt in any app", "Copy or insert") { t in
+        if t < 1.65 {
+            card("snippets", t) { size in click(83, size.height - 92, t - 1.12) }
+        } else {
+            card("writing", t - 1.65)
+        }
+    },
+    Scene(4.2, "Dictation", "Hold to speak and release to insert", "⌥ Space") { t in
+        if t < 1.4 {
+            card("recording", t, zoom: 1.46) { _ in
+                capsule(CGRect(x: 32, y: 9, width: 128, height: 22), 3, .white)
+                // A moving window over the illustrated sample, no microphone input.
+                for i in 0..<31 {
+                    let u = CGFloat(i) + t * 18
+                    let h = 3 + 12 * pow(abs(sin(u * 0.21)), 4) * (0.28 + 0.72 * abs(cos(u * 1.3)))
+                    capsule(CGRect(x: 35 + CGFloat(i) * 4, y: 20 - h / 2, width: 2.4, height: h), 1.2, ink)
+                }
+                click(46, 20, t - 1)
+            }
+        } else if t < 2.6 {
+            card("live-0", t - 1.4, zoom: 1.24)
+        } else {
+            card("live-1", 1, zoom: 1.24)
+        }
+    },
+    Scene(2.3, "Dictation", "Recover a recent dictation", "History") { card("history", $0) },
+    Scene(3.5, "Timers", "Set a timer in plain language", "Return") { t in
+        if t < 1.85 {
+            card("new-timer", t)
+        } else {
+            card("duration", 1) { size in click(552, size.height - 118, t - 3) }
+        }
+    },
+    Scene(1.9, "Timers", "Track several countdowns", "Pause or resume") { card("started", $0) },
+    Scene(2, "Settings", "Choose how the launcher moves", "⌘ ,") { card("animation-stage", $0) },
+    Scene(2.4, "Layout", "Drag the corner to change its shape", "Layout") { t in
+        let q = ease((t - 0.28) / 1.4)
+        card("grip-" + String(9 + Int(23 * q)), t) { _ in
+            capsule(
+                CGRect(x: 584 - 18 * q, y: 7 + 18 * q, width: 8, height: 8), 4,
+                ink.withAlphaComponent(0.6 * (1 - ease(t - 1.4))))
+        }
+    },
+    Scene(4.1, "Widgets", "Keep a clock and your music within reach", "Add widget") { t in
+        let q = ease((t - 0.4) / 0.8)
+        card("compact", t, y: 274 + 113 * q)
+        if t > 0.84 {
+            card("clock", t - 0.84, x: 282, y: 190)
+            if t < 2 {
+                card("music-light", t - 0.84, x: 588, y: 190) { _ in click(172, 25, t - 1.48) }
+            } else {
+                card("player-light", t - 2, x: 598, y: 190)
+            }
+        }
+    },
+]
+let total = scenes.reduce(0) { $0 + Int(($1.duration * CGFloat(fps)).rounded()) }
+// Export selected frames while the uncompressed capture is still in memory.
+let teaser = [0, 3, 4, 8, 10, 14, 20]
+let directory = URL(fileURLWithPath: CommandLine.arguments[2], isDirectory: true)
+var previewFrame = 0
+for (index, scene) in scenes.enumerated() {
+    let frames = Int((scene.duration * CGFloat(fps)).rounded())
+    for i in 0..<frames {
+        autoreleasepool {
+            let t = CGFloat(i) / CGFloat(fps)
+            emit(
+                render {
+                    let rect = CGRect(x: 0, y: 0, width: 960, height: 540)
+                    paper.draw(in: rect, angle: -78)
+                    logo.draw(in: CGRect(x: 37, y: 482, width: 33, height: 33))
+                    label("Switcharoo", 77, 497, 19, .semibold)
+                    label(scene.section, 920, 497, 16, .medium, right: true, color: .darkGray)
+                    let cg = NSGraphicsContext.current!.cgContext
+                    cg.saveGState()
+                    let fade = min(index == 0 ? 1 : ease((t + 0.04) / 0.16), ease((scene.duration - t) / 0.16))
+                    cg.setAlpha(fade)
+                    cg.beginTransparencyLayer(auxiliaryInfo: nil)
+                    scene.draw(t)
+                    label(scene.caption, 40, 42, 21, .medium)
+                    let w = (scene.keys as NSString).size(withAttributes: [
+                        .font: NSFont.systemFont(ofSize: 16, weight: .medium)
+                    ]).width
+                    capsule(
+                        CGRect(x: 894 - w, y: 25, width: w + 26, height: 34), 10,
+                        NSColor.white.withAlphaComponent(0.83))
+                    label(scene.keys, 907, 42, 16, .medium, right: true)
+                    cg.endTransparencyLayer()
+                    cg.restoreGState()
+                    capsule(
+                        CGRect(x: 0, y: 0, width: 960 * CGFloat(frameNumber + 1) / CGFloat(total), height: 2), 0,
+                        ink)
+                    let animated = [0, 3, 14, 20].contains(index)
+                    if teaser.contains(index), i % 5 == 0, i >= 5, i < frames - 4, animated || i == 10 || i == 15 {
+                        let small = CGContext(
+                            data: nil, width: 768, height: 432, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                        small.interpolationQuality = .high
+                        small.draw(cg.makeImage()!, in: CGRect(x: 0, y: 0, width: 768, height: 432))
+                        let delay = animated ? 110 : i == 10 ? 120 : 1140
+                        let file = directory.appendingPathComponent("\(previewFrame)-\(delay).png")
+                        let bitmap = NSBitmapImageRep(cgImage: small.makeImage()!)
+                        try! bitmap.representation(using: .png, properties: [:])!.write(to: file)
+                        previewFrame += 1
+                    }
+                })
+        }
+    }
 }
-func click(_ x: Double, _ y: Double) {
-    let bounds = box(name,pos)
-    move(Point(x: bounds.minX+x, y: bounds.maxY-y))
-    down = true
-    hold(0.13)
-    down = false
-}
-
-for _ in 0..<2 {
-    caret = true
-    hold(0.43)
-    caret = false
-    hold(0.33)
-}
-show("full", "Full   ·   Browse apps and tools", 1.4)
-show("launcher", "Search for an app", 1.1)
-show("now", "Time at a glance", 1.7, frames: 4)
-show("web", "Open a link   ·   ↩", 1.35, frames: 4)
-show("calculator", "Convert a transfer rate", 1.6)
-show("compact", "Settings   ·   ⌘ ,", 0.55)
-show("settings", "Settings   ·   ⌘ ,", 0.84)
-let header = box(name, pos)
-move(.init(x: header.maxX - 41, y: header.maxY - 34))
-show("settings-filter-open", "Filter settings   ·   ⌘ F", 0.8, frames: 6)
-show("settings", "Settings", 0.3, frames: 5)
-click(111, 128)
-show("animations", "Preview an animation on hover", 1.45)
-show("windows", "Settings   ·   Window Management", 1.65)
-click(111, 87)
-show("editor", "Edit a placement and shortcut", 1.35)
-show("settings", "Settings   ·   General", 0.6)
-label = "Drag to shape the panel"
-move(Point(x: 590, y: 552))
-down = true
-animate(39) { t in
-    let r = Int(lerp(25,9,t).rounded())
-    name = "radius-" + String(r)
-    cursor = Point(x: 507 + Double(r) * 119/36, y: 553)
-    scene()
-}
-down = false
-hold(0.6)
-click(100, 306)
-show("layout-flat", "Layout   ·   Drag the bar to place it", 0.64)
-let placed = Point(x: 365, y: 540)
-move(Point(x: 184, y: 408))
-down = true
-animate(30) { t in
-    pos = mix(center, placed, t)
-    cursor = Point(x: pos.x-266, y: pos.y)
-    scene()
-}
-down = false
-hold(0.28)
-label = "Pull the corner inward"
-let grip = Point(x: placed.x+281, y: placed.y-18)
-move(grip, frames: 20)
-down = true
-animate(40) { t in
-    let r = Int(lerp(9,32,t).rounded())
-    name = "grip-" + String(r)
-    cursor = Point(x: grip.x-23*t, y: grip.y+23*t)
-    scene()
-}
-down = false
-name = "layout-round"
-hold(0.55)
-label = "Add a world clock   ·   ⌘ N"
-click(412, 36)
-animate(5) { t in picker = t; scene() }
-hold(1.38)
-move(Point(x: popover.x+85, y: popover.y-104))
-down = true
-hold(0.16)
-down = false
-let initialClock = Point(x: placed.x, y: placed.y-98)
-animate(5) { t in picker = 1-t; scene() }
-clock = initialClock
-label = "Drag a widget independently"
-move(Point(x: initialClock.x+44, y: initialClock.y))
-down = true
-animate(31) { t in
-    let p = mix(initialClock, Point(x: 741, y: 293), t)
-    clock = p
-    cursor = Point(x: p.x+44, y: p.y)
-    scene()
-}
-down = false
-hold(0.42)
-click(520, 36)
-show("bar-round", "Done   ·   ↩", 1.6, at: placed, frames: 5)
-clock = nil
-show("paste", "Paste Markdown   ·   ⌘ V", 1.35)
-show("reader", "Open text   ·   ↩", 2.2)
-show("org", "Read Org notes   ·   Copy raw text", 2.35)
-show("snippets", "Snippets", 1.2)
-click(115, 96)
-show("writing", "Open a saved prompt", 1.4)
-show("edited", "Edit the prompt", 1.1, frames: 3)
-click(535, 34)
-show("saved", "Save changes   ·   ⌘ S", 1, frames: 3)
-show("recording", "Dictate from any app   ·   Hold ⌥ Space", 1.65)
-click(147, 36)
-show("live-0", "Click the waveform for live text", 1.05)
-show("live-1", "Click the text to return to the waveform", 1.32, frames: 3)
-show("voice", "Voice Transcription", 1.45)
-show("transcript", "Review before inserting", 1.25)
-click(558, 34)
-show("history", "History   ·   ⇧ ⌘ H", 1.85)
-click(123, 212)
-show("edit-voice", "Edit a saved dictation   ·   ⌘ S", 1.8)
-show("active-timer", "Active timers   ·   Settings  ›  Advanced", 1.65)
-show("now-dark", "Time at a glance   ·   Dark appearance", 1.45, night: true)
-show("timers", "Timers", 0.9, night: true)
-name = "tick"
-click(56, 115)
-show("paused", "Pause one timer", 1.12, night: true, frames: 3)
-click(559, 34)
-show("new-timer", "Name a timer and type a duration", 1.85, night: true)
-show("duration", "Or choose a local time   ·   At 7:30 pm", 1.7, night: true, frames: 3)
-click(552, 114)
-show("started", "Start timer   ·   ↩", 1.85, night: true)
-show("settings-dark", "Settings   ·   ⌘ ,", 1.35, night: true)
-show("rounded-dark", "Back to the launcher   ·   esc", 1.38, night: true)
 
 writer.endSession(atSourceTime: CMTime(value: frameNumber, timescale: fps))
 input.markAsFinished()
 await writer.finishWriting()
 guard writer.status == .completed else { fatalError(String(describing: writer.error)) }
 print("Wrote \(frameNumber) frames at \(fps) fps to \(output.lastPathComponent)")
-
 
 // AVFoundation can emit empty markers at edit boundaries. Only video samples
 // carry a presentation timestamp that advances the frame count.
@@ -338,14 +314,14 @@ let samples = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
 verification.add(samples)
 precondition(verification.startReading())
 var count: Int64 = 0
-var lastKey: Int64 = -12
+var lastKey: Int64 = -24
 while let sample = samples.copyNextSampleBuffer() {
     guard CMSampleBufferGetNumSamples(sample) > 0 else { continue }
     let pts = CMSampleBufferGetPresentationTimeStamp(sample)
     precondition(CMTimeCompare(pts, CMTime(value: count, timescale: fps)) == 0)
     let metadata = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[String: Any]]
     if metadata?.first?[kCMSampleAttachmentKey_NotSync as String] as? Bool != true { lastKey = count }
-    precondition(count - lastKey < 12)
+    precondition(count - lastKey < 24)
     count += 1
 }
 precondition(verification.status == .completed && count == frameNumber)
